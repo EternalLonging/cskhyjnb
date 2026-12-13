@@ -41,6 +41,7 @@ function materialReviewHtml(q) {
 }
 
 const cetAudioPositionsKey = 'quiz_cet6_audio_v1';
+const cet6SelectionKey = 'quiz_cet6_selection_v1';
 let cetAudioBound = false;
 let lastCetAudioSaveAt = 0;
 function readCetAudioPositions() {
@@ -125,20 +126,17 @@ function syncMaterialSelection() {
   });
 }
 
+function getCet6PaperQuestions(paperId, section = 'all') {
+  return questions.filter(q => q.paperId === paperId &&
+    (section === 'all' || (section === 'listening' ? q.number <= 25 : q.number >= 26)));
+}
+
 async function launchCet6Paper(paperId, section = 'all') {
   const paper = window.CET6_DATA.papers.find(p => p.id === paperId);
   if (!paper) return;
-  const pool = questions.filter(q => q.paperId === paperId &&
-    (section === 'all' || (section === 'listening' ? q.number <= 25 : q.number >= 26)));
-  if (!pool.length) return;
+  if (!getCet6PaperQuestions(paperId, section).length) return;
   const safe = await archiveRoundIfAttempted(getLocalProgressState());
   if (!safe) throw new Error('历史记录暂存失败，原进度已保留。');
-  const settings = { ...readSettings(), mode: 'practice', type: 'all', order: 'sequential',
-    singleFirst: false, shuffleOptions: false, autoSubmit: false, autoNextCorrect: false,
-    singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0,
-    count: pool.length, topics: [...new Set(pool.map(questionPathKey))] };
-  saveSettings(settings);
-  sessionStorage.setItem('quiz_pending_topics', JSON.stringify(settings.topics));
   sessionStorage.setItem('quiz_pending_cet6_launch', JSON.stringify({ paperId, section }));
   localStorage.setItem(FORCE_RESTART_KEY, '1');
   await clearSavedProgress();
@@ -150,6 +148,7 @@ function initCet6Home() {
   if (!box || box.dataset.ready) return;
   box.dataset.ready = 'true';
   const papers = [...(window.CET6_DATA?.papers || [])].reverse();
+  if (!papers.length) return;
   box.innerHTML = `<div class="cet6-intro"><span class="cet6-kicker">CET–6 / 真题练习</span>
     <h2>把英语练进日常。</h2><p>2024–2026 · 15 套原卷 · 10 套听力 · 700 道客观题</p></div>
     <div class="cet6-launch"><label for="cet6Paper">选择试卷</label><select id="cet6Paper">${papers.map(p =>
@@ -157,21 +156,40 @@ function initCet6Home() {
     <label for="cet6Section">练习内容</label><select id="cet6Section"><option value="all">听力 + 阅读</option><option value="listening">只练听力</option><option value="reading">只练阅读</option></select>
     <p id="cet6PaperNote"></p><div class="cet6-launch-actions"><button id="cet6Start" class="primary" type="button">开始六级练习 →</button><a id="cet6Pdf" target="_blank" rel="noopener">原卷 PDF ↗</a></div>
     <p id="cet6LaunchError" role="alert"></p></div>`;
-  let previousHasAudio = Boolean(papers[0]?.audio);
+  const paperSelect = $('cet6Paper');
+  const sectionSelect = $('cet6Section');
+  try {
+    const saved = JSON.parse(localStorage.getItem(cet6SelectionKey) || 'null');
+    if (papers.some(p => p.id === saved?.paperId)) {
+      paperSelect.value = saved.paperId;
+      if (['all', 'listening', 'reading'].includes(saved.section)) sectionSelect.value = saved.section;
+    }
+  } catch (_) {}
+  let previousHasAudio = Boolean(papers.find(p => p.id === paperSelect.value).audio);
+  const saveSelection = () => {
+    try {
+      localStorage.setItem(cet6SelectionKey, JSON.stringify({
+        paperId: paperSelect.value, section: sectionSelect.value,
+      }));
+    } catch (_) {}
+  };
   const update = () => {
-    const p = papers.find(p => p.id === $('cet6Paper').value);
-    if (!p.audio || !previousHasAudio) $('cet6Section').value = p.audio ? 'all' : 'reading';
+    const p = papers.find(p => p.id === paperSelect.value);
+    if (!p.audio || !previousHasAudio) sectionSelect.value = p.audio ? 'all' : 'reading';
     previousHasAudio = Boolean(p.audio);
     $('cet6Pdf').href = p.pdf;
     $('cet6PaperNote').textContent = p.audio ? '保留原题号与选项顺序；听力可调速，阅读可点击词库作答。' : '第 3 套不含独立听力，提供 30 道阅读题。听力请选择第 1 / 2 套。';
-    $('cet6Section').querySelector('[value="listening"]').disabled = !p.audio;
-    $('cet6Section').querySelector('[value="all"]').textContent = p.audio ? '听力 + 阅读' : '全部阅读';
-    if (!p.audio) $('cet6Section').value = 'reading';
+    sectionSelect.querySelector('[value="listening"]').disabled = !p.audio;
+    sectionSelect.querySelector('[value="all"]').textContent = p.audio ? '听力 + 阅读' : '全部阅读';
   };
-  $('cet6Paper').addEventListener('change', update);
+  paperSelect.addEventListener('change', () => {
+    update();
+    saveSelection();
+  });
+  sectionSelect.addEventListener('change', saveSelection);
   $('cet6Start').addEventListener('click', async () => {
     const button = $('cet6Start'); button.disabled = true;
-    try { await launchCet6Paper($('cet6Paper').value, $('cet6Section').value); }
+    try { await launchCet6Paper(paperSelect.value, sectionSelect.value); }
     catch (err) { $('cet6LaunchError').textContent = err.message; button.disabled = false; }
   });
   update();

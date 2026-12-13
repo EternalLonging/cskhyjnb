@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="3.png" />
   <link rel="icon" type="image/png" href="3.png" />
 
-  <link rel="stylesheet" href="style.css?v=21" />
+  <link rel="stylesheet" href="style.css?v=24" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
 </head>
 <body data-page="home">
@@ -39,7 +39,6 @@
         <label class="field-label" for="modeSelect">模式</label>
         <select id="modeSelect">
           <option value="practice">刷题模式</option>
-          <option value="wrong">错题重做</option>
           <option value="review">答案速背</option>
         </select>
 
@@ -60,6 +59,13 @@
 
         <label class="field-label" for="countInput">本轮题数</label>
         <input id="countInput" type="number" min="1" value="30" />
+        <label class="switch-row" for="useTypeCounts"><input id="useTypeCounts" type="checkbox" aria-controls="typeCountGrid" /> <span>按题型设置数量</span></label>
+        <div id="typeCountGrid" class="count-grid hidden">
+          <label>单选题数<input id="singleCountInput" type="number" min="0" value="0" /></label>
+          <label>多选题数<input id="multipleCountInput" type="number" min="0" value="0" /></label>
+          <label>填空题数<input id="fillCountInput" type="number" min="0" value="0" /></label>
+          <label>简答题数<input id="shortCountInput" type="number" min="0" value="0" /></label>
+        </div>
 
         <details class="pref-box pref-collapsible" id="preferenceBox">
           <summary class="pref-summary">
@@ -71,13 +77,6 @@
             <label class="switch-row" for="prefShuffleOptions"><input id="prefShuffleOptions" type="checkbox" /> <span>选项位置乱序<small>关闭后按原 A/B/C/D 顺序显示。</small></span></label>
             <label class="switch-row" for="prefAutoNextCorrect"><input id="prefAutoNextCorrect" type="checkbox" /> <span>答对后自动下一题</span></label>
             <label class="switch-row single-first-row" for="singleFirstCheck"><input id="singleFirstCheck" type="checkbox" /> <span>单选题在前，多选题在后<small>单选刷完后会提醒进入多选题。</small></span></label>
-            <div class="count-grid">
-              <label>随机单选数<input id="singleCountInput" type="number" min="0" value="0" /></label>
-              <label>随机多选数<input id="multipleCountInput" type="number" min="0" value="0" /></label>
-              <label>随机填空数<input id="fillCountInput" type="number" min="0" value="0" /></label>
-              <label>随机简答数<input id="shortCountInput" type="number" min="0" value="0" /></label>
-            </div>
-            <p class="pref-tip">上面数量为 0 时，按"本轮题数"抽题；填写后可控制本轮随机抽取各题型数量。</p>
           </div>
         </details>
 
@@ -85,7 +84,6 @@
           <button id="restartHomeBtn" class="primary big-start" type="button">开始刷题</button>
           <button id="historyRecordsBtn" class="ghost big-start" type="button">历史记录</button>
         </div>
-        <button id="clearWrongBtn" class="ghost" type="button">清空错题本</button>
         <button id="manageQuestionsBtn" class="ghost" type="button">题库管理（需管理密码）</button>
         <button id="manageTopicsBtn" class="ghost" type="button">专题管理（需管理密码）</button>
       </section>
@@ -142,25 +140,25 @@
   <script src="questions.js?v=18"></script>
   <script src="questions_xi_jinping.js"></script>
   <script src="questions_professional_english.js?v=1"></script>
-  <script src="cet6-data.js?v=20"></script>
+  <script src="cet6-data.js?v=21"></script>
   <script src="cet6-transcripts.js?v=3"></script>
-  <script src="config.js?v=18"></script>
+  <script src="config.js?v=19"></script>
   <script src="assets/docs/builtin_docs.js?v=18"></script>
   <script src="utils.js?v=18"></script>
-  <script src="data.js?v=19"></script>
-  <script src="sync.js?v=18"></script>
-  <script src="state.js?v=18"></script>
-  <script src="ui.js?v=19"></script>
+  <script src="data.js?v=21"></script>
+  <script src="sync.js?v=20"></script>
+  <script src="state.js?v=21"></script>
+  <script src="ui.js?v=26"></script>
   <script src="topic-manager.js?v=18"></script>
-  <script src="manual.js?v=18"></script>
+  <script src="manual.js?v=21"></script>
   <script src="local-ai.js?v=18"></script>
-  <script src="cet6.js?v=21"></script>
-  <script src="app.js?v=19"></script>
+  <script src="cet6.js?v=22"></script>
+  <script src="app.js?v=23"></script>
 
   <!-- PWA: register service worker -->
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('sw.js?v=25');
+      navigator.serviceWorker.register('sw.js?v=33');
     }
   </script>
 </body>

@@ -973,7 +973,10 @@ async function loadMetaFromCloud() {
   const remoteTs = Number(remoteState.updatedAt || new Date(data.updated_at || 0).getTime() || 0);
   if (remoteTs && remoteTs > localMetaUpdatedAt()) {
     // 不再从云端覆盖设置——不同设备选题偏好不同，覆盖会造成困惑
-    if (Array.isArray(remoteState.wrongIds)) localStorage.setItem(WRONG_KEY, JSON.stringify(remoteState.wrongIds));
+    if (Array.isArray(remoteState.wrongIds)) {
+      localStorage.setItem(WRONG_KEY, JSON.stringify(remoteState.wrongIds));
+      if (isHomePage()) refreshCourseBooks('wrong');
+    }
     setLocalMetaUpdatedAt(remoteTs);
   }
 }

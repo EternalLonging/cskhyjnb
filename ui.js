@@ -250,10 +250,6 @@ function updateStats() {
     const progress = state.pool.length ? Math.min(100, Math.round((state.currentIndex + (state.checked ? 1 : 0)) / state.pool.length * 100)) : 0;
     $('progressBar').style.width = `${progress}%`;
   }
-  if ($('clearWrongBtn')) {
-    const wrongCount = getWrongIds().length;
-    $('clearWrongBtn').textContent = `清空错题本（${wrongCount}）`;
-  }
   if ($('historyBtn')) {
     $('historyBtn').textContent = state.pool.length ? `题号列表（${history.length}/${state.pool.length}）` : '题号列表（0）';
   }
@@ -280,12 +276,97 @@ function renderManualDialog() {
   overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
 }
 
+const courseBooks = {
+  wrong: { label: '错题本', item: '错题', start: '重做错题', questions: getWrongQuestions },
+  favorite: { label: '收藏夹', item: '收藏题目', start: '练习收藏题', questions: getFavoriteQuestions },
+};
+
+function refreshCourseBooks(kind) {
+  const book = courseBooks[kind];
+  const counts = new Map();
+  const savedQuestions = book.questions();
+  savedQuestions.forEach(q => {
+    const course = questionCourse(q);
+    counts.set(course, (counts.get(course) || 0) + 1);
+  });
+  document.querySelectorAll(`.course-book-button[data-book="${kind}"]`).forEach(button => {
+    const count = counts.get(button.dataset.course) || 0;
+    button.textContent = `${book.label}（${count}）`;
+    button.setAttribute('aria-label', `${button.dataset.course}${book.label}，${count} 道${book.item}`);
+  });
+  const dialog = $('courseBookDialog');
+  if (dialog?.dataset.book !== kind) return;
+  const courseQuestions = savedQuestions.filter(q => questionCourse(q) === dialog.dataset.course);
+  const list = dialog.querySelector('.course-book-list');
+  list.innerHTML = courseQuestions.map(q => `<li>
+    <small>${escapeHtml(questionTopic(q))} · ${typeName(q.type)}</small>
+    <p>${escapeHtml(q.text)}</p>
+    ${kind === 'favorite' ? `<button class="ghost course-book-remove" type="button" data-question-id="${escapeHtml(q.id)}">取消收藏</button>` : ''}
+  </li>`).join('');
+  list.hidden = !courseQuestions.length;
+  dialog.querySelector('.course-book-empty').hidden = Boolean(courseQuestions.length);
+  dialog.querySelectorAll('.course-book-start, .course-book-clear, .course-book-remove').forEach(button => {
+    button.disabled = !courseQuestions.length || Boolean(dialog.dataset.starting);
+  });
+}
+
+function openCourseBook(course, kind) {
+  const book = courseBooks[kind];
+  const dialog = document.createElement('dialog');
+  dialog.id = 'courseBookDialog';
+  dialog.className = 'auth-card course-book-dialog';
+  dialog.dataset.course = course;
+  dialog.dataset.book = kind;
+  dialog.setAttribute('aria-labelledby', 'courseBookTitle');
+  dialog.innerHTML = `
+    <header>
+      <h2 id="courseBookTitle">${escapeHtml(course)}${book.label}</h2>
+      <form method="dialog"><button type="submit" class="ghost" autofocus>关闭</button></form>
+    </header>
+    <p class="course-book-empty">这个专题还没有${book.item}。</p>
+    <ol class="course-book-list"></ol>
+    <div class="actions">
+      <button type="button" class="primary course-book-start">${book.start}</button>
+      ${kind === 'wrong' ? '<button type="button" class="ghost course-book-clear">清空本错题本</button>' : ''}
+    </div>`;
+  dialog.addEventListener('close', () => dialog.remove());
+  dialog.querySelector('.course-book-start').addEventListener('click', async () => {
+    dialog.dataset.starting = 'true';
+    refreshCourseBooks(kind);
+    try {
+      const scope = kind === 'wrong' ? { wrongBookCourse: course } : { favoriteCourse: course };
+      await goPractice({ restart: true, ...scope });
+    } finally {
+      delete dialog.dataset.starting;
+      refreshCourseBooks(kind);
+    }
+  });
+  dialog.querySelector('.course-book-clear')?.addEventListener('click', () => {
+    if (!confirm(`确定清空「${course}」的错题本吗？`)) return;
+    const ids = new Set(getWrongQuestions(course).map(q => q.id));
+    setWrongIds(getWrongIds().filter(id => !ids.has(id)));
+    refreshCourseBooks(kind);
+  });
+  dialog.querySelector('.course-book-list').addEventListener('click', event => {
+    const button = event.target.closest('.course-book-remove');
+    if (!button) return;
+    const buttons = [...dialog.querySelectorAll('.course-book-remove')];
+    const index = buttons.indexOf(button);
+    setQuestionFavorite(button.dataset.questionId, false);
+    refreshCourseBooks(kind);
+    const remaining = dialog.querySelectorAll('.course-book-remove');
+    (remaining[index] || remaining[index - 1] || dialog.querySelector('button[autofocus]')).focus();
+  });
+  document.body.appendChild(dialog);
+  refreshCourseBooks(kind);
+  dialog.showModal();
+}
+
 function initTopics() {
   if ($('totalCount')) $('totalCount').textContent = questions.length;
   const topicList = $('topicList');
   const saved = readSettings();
-  const existingChecks = [...document.querySelectorAll('.topicCheck')];
-  const selected = new Set(existingChecks.length ? existingChecks.filter(c => c.checked).map(c => c.value) : (saved.topics || allTopicKeys()));
+  const selected = new Set(saved.topics);
   if ($('modeSelect')) $('modeSelect').value = saved.mode;
   if ($('typeSelect')) $('typeSelect').value = saved.type;
   if ($('orderSelect')) $('orderSelect').value = saved.order;
@@ -294,10 +375,12 @@ function initTopics() {
   if ($('prefAutoSubmit')) $('prefAutoSubmit').checked = Boolean(saved.autoSubmit);
   if ($('prefAutoNextCorrect')) $('prefAutoNextCorrect').checked = saved.autoNextCorrect !== false;
   if ($('countInput')) $('countInput').value = saved.count;
+  if ($('useTypeCounts')) $('useTypeCounts').checked = saved.useTypeCounts === true;
   if ($('singleCountInput')) $('singleCountInput').value = saved.singleCount || 0;
   if ($('multipleCountInput')) $('multipleCountInput').value = saved.multipleCount || 0;
   if ($('fillCountInput')) $('fillCountInput').value = saved.fillCount || 0;
   if ($('shortCountInput')) $('shortCountInput').value = saved.shortCount || 0;
+  updateHomeCountControls(saved);
   if (!topicList) return;
   const tags = readCourseTags();
   const keyword = String($('topicSearchInput')?.value || '').trim().toLowerCase();
@@ -334,7 +417,14 @@ function initTopics() {
       <summary class="topic-course-summary">
         <div class="topic-summary-main">
           <input type="checkbox" class="groupCheck" aria-label="选择 ${escapeHtml(course)} 全部小专题" />
-          <span><b class="course-name-click">${escapeHtml(course)}</b><small>${countSummaryText(cInfo)}</small></span>
+          <span>
+            <b class="course-name-click">${escapeHtml(course)}</b>
+            <small>${countSummaryText(cInfo)}</small>
+            <span class="course-book-actions">
+              <button type="button" class="ghost course-book-button" data-book="wrong" data-course="${escapeHtml(course)}">错题本</button>
+              <button type="button" class="ghost course-book-button" data-book="favorite" data-course="${escapeHtml(course)}">收藏夹</button>
+            </span>
+          </span>
         </div>
         <span class="topic-expand-hint topic-expand-only">展开</span>
       </summary>
@@ -378,6 +468,15 @@ function initTopics() {
       saveSettings(collectHomeSettings());
     });
   });
+  topicList.querySelectorAll('.course-book-button').forEach(button => {
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      event.preventDefault();
+      openCourseBook(button.dataset.course, button.dataset.book);
+    });
+  });
+  refreshCourseBooks('wrong');
+  refreshCourseBooks('favorite');
   document.querySelectorAll('.groupCheck').forEach(master => {
     master.addEventListener('click', event => {
       event.stopPropagation();
@@ -471,12 +570,13 @@ function initTopics() {
   });
 }
 
-function selectedTopics() {
-  return [...document.querySelectorAll('.topicCheck:checked')].map(x => x.value);
-}
-
 function collectHomeSettings() {
-  const topics = selectedTopics();
+  const topics = new Set(readSettings().topics);
+  // 搜索时只更新当前显示的小专题，保留被筛掉的选择。
+  document.querySelectorAll('.topicCheck').forEach(check => {
+    if (check.checked) topics.add(check.value);
+    else topics.delete(check.value);
+  });
   return {
     mode: $('modeSelect').value,
     type: $('typeSelect').value,
@@ -486,29 +586,43 @@ function collectHomeSettings() {
     autoSubmit: Boolean($('prefAutoSubmit')?.checked),
     autoNextCorrect: $('prefAutoNextCorrect') ? Boolean($('prefAutoNextCorrect').checked) : true,
     count: Math.max(1, Number($('countInput').value || 30)),
+    useTypeCounts: Boolean($('useTypeCounts')?.checked),
     singleCount: Math.max(0, Number($('singleCountInput')?.value || 0)),
     multipleCount: Math.max(0, Number($('multipleCountInput')?.value || 0)),
     fillCount: Math.max(0, Number($('fillCountInput')?.value || 0)),
     shortCount: Math.max(0, Number($('shortCountInput')?.value || 0)),
-    topics,
+    topics: [...topics],
   };
 }
 
-function buildPool(settings) {
+const questionCountTypes = ['single', 'multiple', 'fill', 'short'];
+
+function usesQuestionTypeCounts(settings) {
+  return settings.useTypeCounts === true && settings.type === 'all' && settings.mode === 'practice'
+    && questionCountTypes.some(type => Number(settings[`${type}Count`] || 0) > 0);
+}
+
+function updateHomeCountControls(settings) {
+  const canConfigure = settings.type === 'all' && settings.mode === 'practice';
+  if ($('useTypeCounts')) $('useTypeCounts').disabled = !canConfigure;
+  $('typeCountGrid')?.classList.toggle('hidden', !canConfigure || settings.useTypeCounts !== true);
+  if ($('countInput')) $('countInput').disabled = usesQuestionTypeCounts(settings);
+}
+
+function buildPool(settings, candidates = questions) {
   const mode = settings.mode;
   const type = settings.type;
   const topics = new Set(settings.topics || []);
-  let pool = questions.filter(q => topics.has(questionPathKey(q)));
+  let pool = candidates.filter(q => topics.has(questionPathKey(q)));
   if (type !== 'all') pool = pool.filter(q => q.type === type);
   if (mode === 'wrong') {
     const wrongIds = new Set(getWrongIds());
     pool = pool.filter(q => wrongIds.has(q.id));
   }
-  const explicitCounts = ['singleCount','multipleCount','fillCount','shortCount'].some(k => Number(settings[k] || 0) > 0);
-  if (type === 'all' && mode !== 'review' && explicitCounts) {
-    const orderedTypes = ['single','multiple','fill','short'];
+  const explicitCounts = usesQuestionTypeCounts(settings);
+  if (explicitCounts) {
     let picked = [];
-    orderedTypes.forEach(tp => {
+    questionCountTypes.forEach(tp => {
       const n = Number(settings[`${tp}Count`] || 0);
       if (n > 0) {
         const arr = pool.filter(q => q.type === tp);
@@ -531,12 +645,21 @@ function buildPool(settings) {
 
 
 async function goPractice(options = {}) {
-  const settings = collectHomeSettings();
-  if (!settings.topics.length) {
-    alert('至少选择一个专题再开始。');
-    return;
+  const { wrongBookCourse, favoriteCourse } = options;
+  let topics;
+  if (wrongBookCourse) {
+    if (!getWrongQuestions(wrongBookCourse).length) return;
+  } else if (favoriteCourse) {
+    if (!getFavoriteQuestions(favoriteCourse).length) return;
+  } else {
+    const settings = collectHomeSettings();
+    topics = options.topics || settings.topics;
+    if (!topics.length) {
+      alert('至少选择一个专题再开始。');
+      return;
+    }
+    saveSettings({ ...settings, topics });
   }
-  saveSettings(settings);
   if (options.restart) {
     // 重新开始：若本地有未刷完且做过题的进度，先存档历史，再强制重建题池。
     // 一题没做的空轮不归档（archiveRoundIfAttempted 内部判断）。
@@ -546,7 +669,15 @@ async function goPractice(options = {}) {
       alert('历史记录暂存失败，当前进度已保留。请释放浏览器存储空间后重试。');
       return;
     }
-    sessionStorage.setItem('quiz_pending_topics', JSON.stringify(settings.topics));
+    sessionStorage.removeItem('quiz_pending_favorite_course');
+    sessionStorage.removeItem('quiz_pending_wrong_book');
+    if (wrongBookCourse || favoriteCourse) {
+      sessionStorage.removeItem('quiz_pending_topics');
+      if (wrongBookCourse) sessionStorage.setItem('quiz_pending_wrong_book', wrongBookCourse);
+      else sessionStorage.setItem('quiz_pending_favorite_course', favoriteCourse);
+    } else {
+      sessionStorage.setItem('quiz_pending_topics', JSON.stringify(topics));
+    }
     localStorage.setItem(FORCE_RESTART_KEY, '1');
     await clearSavedProgress();
   }
@@ -572,7 +703,8 @@ function restoreProgressIfMatched(settings) {
   saved.currentIndex = Math.max(0, Math.min(saved.currentIndex || 0, saved.pool.length - 1));
   saved.bankSize = questions.length;
 
-  state.settings = settings;
+  state.settings = { ...settings, ...saved.settings };
+  if (!Array.isArray(state.settings.topics)) state.settings.topics = settings.topics;
   state.pool = saved.pool;
   state.currentIndex = Math.max(0, Math.min(Number(saved.currentIndex || 0), state.pool.length - 1));
   state.right = 0;
@@ -590,22 +722,55 @@ function restoreProgressIfMatched(settings) {
 }
 
 function applyPracticeHeader(settings, pool) {
-  if ($('modePill')) $('modePill').textContent = modeName(settings.mode);
+  const mode = settings.favoriteCourse ? '收藏练习' : modeName(settings.mode);
+  if ($('modePill')) $('modePill').textContent = mode;
   if ($('topicPill')) $('topicPill').textContent = pool.length ? `本轮 ${pool.length} 题` : '没有可用题目';
   if ($('practiceSub')) {
-    const topicText = settings.topics.length === allTopicKeys().length ? '全部专题' : `${settings.topics.length} 个小专题`;
+    const topicText = settings.favoriteCourse || settings.wrongBookCourse || (settings.topics.length === allTopicKeys().length ? '全部专题' : `${settings.topics.length} 个小专题`);
     const resumeText = state.progressRestored ? ' · 已恢复上次进度' : '';
     const singleFirstText = settings.singleFirst && settings.type === 'all' ? ' · 单选在前' : '';
-    $('practiceSub').textContent = `${modeName(settings.mode)} · ${typeName(settings.type)} · ${topicText} · ${settings.order === 'random' ? '随机' : '按顺序'}${singleFirstText}${resumeText}`;
+    $('practiceSub').textContent = `${mode} · ${typeName(settings.type)} · ${topicText} · ${settings.order === 'random' ? '随机' : '按顺序'}${singleFirstText}${resumeText}`;
   }
+}
+
+function showEmptyQuiz(settings) {
+  const empty = $('emptyState');
+  if (!empty) return;
+  empty.classList.remove('hidden');
+  if (settings.wrongBookCourse) {
+    empty.innerHTML = '<h2>这个专题还没有错题</h2><p>可以返回首页继续练习。</p>';
+    return;
+  }
+  if (settings.favoriteCourse) {
+    empty.innerHTML = '<h2>这个专题还没有收藏题目</h2><p>可以返回首页继续练习。</p>';
+    return;
+  }
+  const selectedTopics = new Set(settings.topics);
+  const blockedByTypeCounts = settings.mode === 'practice' && usesQuestionTypeCounts(settings)
+    && questions.some(q => selectedTopics.has(questionPathKey(q)));
+  if (!blockedByTypeCounts) {
+    empty.innerHTML = '<h2>没有找到符合条件的题目</h2><p>可以返回首页换个专题或题型。</p>';
+    return;
+  }
+  empty.innerHTML = `<div>
+    <h2>所选小专题中没有符合分题型数量设置的题目</h2>
+    <div class="actions"><button class="primary" type="button">按本轮题数抽题</button></div>
+  </div>`;
+  empty.querySelector('button').addEventListener('click', () => {
+    startQuiz({ ...settings, useTypeCounts: false }, { resume: false });
+  }, { once: true });
 }
 
 function startQuiz(settings, options = {}) {
   clearAutoTimer();
-  let cetLaunch = null;
+  let cetLaunch = settings._cet6 || null;
   try {
-    cetLaunch = JSON.parse(sessionStorage.getItem('quiz_pending_cet6_launch') || 'null');
-    if (cetLaunch) sessionStorage.removeItem('quiz_pending_cet6_launch');
+    const pendingCet = JSON.parse(sessionStorage.getItem('quiz_pending_cet6_launch') || 'null');
+    if (pendingCet) {
+      cetLaunch = pendingCet;
+      sessionStorage.removeItem('quiz_pending_cet6_launch');
+      options.resume = false;
+    }
   } catch (_) {}
   // 如果从首页带了新选题，用 sessionStorage 中的选题覆盖
   // 重新开始：从 sessionStorage 获取选题并重建题池
@@ -617,28 +782,35 @@ function startQuiz(settings, options = {}) {
       options.resume = false;
     } catch(e) {}
   }
-  if (cetLaunch) {
-    const launchPaper = window.CET6_DATA?.papers?.find(p => p.id === cetLaunch.paperId);
-    const launchQuestions = questions.filter(q => q.paperId === cetLaunch.paperId &&
-      (cetLaunch.section === 'all' || (cetLaunch.section === 'listening' ? q.number <= 25 : q.number >= 26)));
-    if (launchPaper && launchQuestions.length) {
-      settings.mode = 'practice'; settings.type = 'all'; settings.order = 'sequential';
-      settings.count = launchQuestions.length; settings.singleFirst = false;
-      settings.shuffleOptions = false; settings.autoSubmit = false; settings.autoNextCorrect = false;
-      settings.topics = [...new Set(launchQuestions.map(questionPathKey))];
-      settings._cet6 = { paperId: launchPaper.id, section: cetLaunch.section };
-    }
-  }
   const shouldResume = options.resume !== false;
   let restored = false;
   if (shouldResume) restored = restoreProgressIfMatched(settings);
 
   if (!restored) {
-    const pool = cetLaunch
-      ? questions.filter(q => q.paperId === cetLaunch.paperId &&
-          (cetLaunch.section === 'all' || (cetLaunch.section === 'listening' ? q.number <= 25 : q.number >= 26)))
-        .map(q => prepareQuestion(q, settings))
-      : buildPool(settings);
+    let pool;
+    if (settings.wrongBookCourse || settings.favoriteCourse) {
+      const bookQuestions = settings.wrongBookCourse
+        ? getWrongQuestions(settings.wrongBookCourse) : getFavoriteQuestions(settings.favoriteCourse);
+      settings = {
+        ...settings, mode: settings.wrongBookCourse ? 'wrong' : 'practice', type: 'all', count: bookQuestions.length,
+        useTypeCounts: false, singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0,
+        topics: [...new Set(bookQuestions.map(questionPathKey))],
+      };
+      pool = buildPool(settings, bookQuestions);
+    } else if (cetLaunch) {
+      const launchQuestions = getCet6PaperQuestions(cetLaunch.paperId, cetLaunch.section);
+      settings = {
+        ...settings, mode: 'practice', type: 'all', order: 'sequential',
+        count: launchQuestions.length, singleFirst: false, shuffleOptions: false,
+        autoSubmit: false, autoNextCorrect: false,
+        useTypeCounts: false, singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0,
+        topics: [...new Set(launchQuestions.map(questionPathKey))],
+        _cet6: cetLaunch,
+      };
+      pool = launchQuestions.map(q => prepareQuestion(q, settings));
+    } else {
+      pool = buildPool(settings);
+    }
     state.settings = settings;
     state.pool = pool;
     state.currentIndex = 0;
@@ -660,15 +832,14 @@ function startQuiz(settings, options = {}) {
   $('questionCard')?.classList.add('hidden');
   $('reviewList')?.classList.add('hidden');
   closeHistory(false);
-  applyPracticeHeader(settings, state.pool);
+  applyPracticeHeader(state.settings, state.pool);
 
   if (!state.pool.length) {
-    $('emptyState')?.classList.remove('hidden');
-    if ($('emptyState')) $('emptyState').innerHTML = '<h2>没有找到符合条件的题目</h2><p>可以返回首页换个专题/题型，或先积累错题后再进入错题重做。</p>';
+    showEmptyQuiz(state.settings);
     return;
   }
   saveProgress({ touch: !restored });
-  if (settings.mode === 'review') renderReview(state.pool);
+  if (state.settings.mode === 'review') renderReview(state.pool);
   else renderQuestion();
 }
 
@@ -686,14 +857,29 @@ function applyCloudProgressToActiveQuiz(result) {
   else renderQuestion();
 }
 
+function favoriteButtonText(favorite) {
+  return favorite ? '★ 已收藏' : '☆ 收藏';
+}
+
+function updateFavoriteButton(button, favorite) {
+  button.textContent = favoriteButtonText(favorite);
+  button.setAttribute('aria-pressed', String(favorite));
+}
+
+function questionFavoriteButton(q, favorite) {
+  return `<button class="question-favorite" type="button" aria-label="收藏本题"
+    aria-pressed="${favorite}" data-question-id="${escapeHtml(q.id)}">${favoriteButtonText(favorite)}</button>`;
+}
+
 function renderReview(pool) {
   renderQuestionMaterial(null);
   const box = $('reviewList');
   if (!box) return;
   box.classList.remove('hidden');
+  const favoriteIds = getFavoriteIds();
   box.innerHTML = pool.map((q, i) => `
     <article class="review-item">
-      <div class="question-meta">${i + 1}. ${escapeHtml(q.topic)} · ${renderTypeName(q.type)} · 原题号 ${q.number}</div>
+      <div class="question-meta"><span>${i + 1}. ${escapeHtml(q.topic)} · ${renderTypeName(q.type)} · 原题号 ${q.number}</span>${questionFavoriteButton(q, favoriteIds.has(q.id))}</div>
       <h3>${renderMarkdown(q.text)}</h3>
       ${questionMaterial(q) ? `<details class="review-material"><summary>阅读材料 / 听力与原卷</summary>${materialReviewHtml(q)}</details>` : ''}
       ${isChoiceType(q.type) ? `<ol type="A">${q.options.map(o => `<li>${renderMarkdown(o.text)}</li>`).join('')}</ol>` : ''}
@@ -820,7 +1006,7 @@ function renderQuestion() {
   $('nextBtn')?.classList.add('hidden');
   { const jb = $('localAiJudgeBtn'); if (jb) jb.style.display = isChoiceType(q.type) ? 'none' : ''; }
   if ($('nextBtn')) $('nextBtn').textContent = '下一题';
-  if ($('questionMeta')) $('questionMeta').innerHTML = `<span>第 ${state.currentIndex + 1} / ${state.pool.length} 题</span><span>${escapeHtml(q.topic)}</span><span>${renderTypeName(q.type)}</span><span>原题号 ${q.number}</span>${isChoiceType(q.type) ? `<span>${q.optionShuffled ? '选项已乱序' : '选项未乱序'}</span>` : ''}`;
+  if ($('questionMeta')) $('questionMeta').innerHTML = `<span>第 ${state.currentIndex + 1} / ${state.pool.length} 题</span><span>${escapeHtml(q.topic)}</span><span>${renderTypeName(q.type)}</span><span>原题号 ${q.number}</span>${isChoiceType(q.type) ? `<span>${q.optionShuffled ? '选项已乱序' : '选项未乱序'}</span>` : ''}${questionFavoriteButton(q, getFavoriteIds().has(q.id))}`;
   if ($('questionText')) $('questionText').innerHTML = renderMarkdown(q.text);
   if ($('optionsBox')) {
     if (isChoiceType(q.type)) {
@@ -1251,7 +1437,7 @@ async function finishQuiz() {
     return;
   }
   clearSavedProgress();
-  if ($('emptyState')) $('emptyState').innerHTML = `<h2>本轮完成</h2><p>做题 ${done} 道，正确 ${state.right} 道，错误 ${state.wrong} 道，正确率 ${rate}%。</p><p>错题已经全部重刷到正确，错题本也会随答对自动减少。</p><div class="actions finish-actions"><button class="primary" type="button" onclick="clearSavedProgress(); startQuiz(readSettings(), {resume:false})">再来一轮</button><button class="ghost" type="button" onclick="window.location.href='index.html'">返回首页</button></div>`;
+  if ($('emptyState')) $('emptyState').innerHTML = `<h2>本轮完成</h2><p>做题 ${done} 道，正确 ${state.right} 道，错误 ${state.wrong} 道，正确率 ${rate}%。</p><p>错题已经全部重刷到正确，错题本也会随答对自动减少。</p><div class="actions finish-actions">${state.settings.wrongBookCourse ? '' : '<button class="primary" type="button" onclick="clearSavedProgress(); startQuiz(state.settings.favoriteCourse ? state.settings : readSettings(), {resume:false})">再来一轮</button>'}<button class="ghost" type="button" onclick="window.location.href='index.html'">返回首页</button></div>`;
   if ($('progressBar')) $('progressBar').style.width = '100%';
 }
 
@@ -2807,7 +2993,7 @@ function openTopicDetail(course, tree) {
     var subRows = [];
     tInfo.subs.forEach(function(sInfo, sub) {
       subRows.push('<div class="topic-detail-sub">' +
-        '<label class="topic-detail-sub-check"><input type="checkbox" class="detail-sub-check" data-course="' + escapeHtml(course) + '" data-topic="' + escapeHtml(topic) + '" data-sub="' + escapeHtml(sub) + '" /></label>' +
+        '<label class="topic-detail-sub-check"><input type="checkbox" class="detail-sub-check" value="' + escapeHtml(sInfo.key) + '" /></label>' +
         '<div class="topic-detail-sub-info">' +
           '<span class="topic-detail-sub-name">' + escapeHtml(sub) + '</span>' +
           '<small>' + countSummaryText(sInfo) + '</small>' +
@@ -2862,51 +3048,47 @@ function openTopicDetail(course, tree) {
     if (btn) btn.textContent = '开始刷题（已选 ' + cnt + ' 项）';
   }
 
-  // 预选
-  document.querySelectorAll('.topicCheck:checked').forEach(function(ext) {
-    if (ext.dataset.course !== course) return;
-    var parts = ext.value.split('|||');
-    var extTopic = parts[1];
-    var extSub = parts[2];
-    if (extSub) {
-      var subCb = overlay.querySelector('.detail-sub-check[data-topic="' + CSS.escape(extTopic) + '"][data-sub="' + CSS.escape(extSub) + '"]');
-      if (subCb) subCb.checked = true;
-    }
-    if (extTopic) {
-      var topicCb = overlay.querySelector('.detail-topic-check[data-topic="' + CSS.escape(extTopic) + '"]');
-      if (topicCb) {
-        var allSubs = overlay.querySelectorAll('.detail-sub-check[data-topic="' + CSS.escape(extTopic) + '"]');
-        var checkedSubs = overlay.querySelectorAll('.detail-sub-check[data-topic="' + CSS.escape(extTopic) + '"]:checked');
-        if (checkedSubs.length === allSubs.length) topicCb.checked = true;
-        else if (checkedSubs.length > 0) topicCb.indeterminate = true;
-      }
-    }
+  const topicChecks = [...overlay.querySelectorAll('.detail-topic-check')];
+  const subChecks = [...overlay.querySelectorAll('.detail-sub-check')];
+  const courseKeys = new Set(subChecks.map(check => check.value));
+  const savedKeys = new Set(readSettings().topics);
+  subChecks.forEach(check => { check.checked = savedKeys.has(check.value); });
+
+  function selectedCourseKeys() {
+    return subChecks.filter(check => check.checked).map(check => check.value);
+  }
+
+  function saveCourseSelection() {
+    const selected = new Set(selectedCourseKeys());
+    const settings = readSettings();
+    settings.topics = [...settings.topics.filter(key => !courseKeys.has(key)), ...selected];
+    saveSettings(settings);
+    topicChecksInGroup(course).forEach(check => { check.checked = selected.has(check.value); });
+    const group = document.querySelector('.topic-group[data-course="' + CSS.escape(course) + '"]');
+    if (group) setGroupState(group);
+    updateStartBtn();
+  }
+
+  topicChecks.forEach(master => {
+    const subs = [...master.closest('.topic-detail-topic').querySelectorAll('.detail-sub-check')];
+    const updateMaster = () => {
+      const count = subs.filter(check => check.checked).length;
+      master.checked = count > 0 && count === subs.length;
+      master.indeterminate = count > 0 && count < subs.length;
+    };
+    updateMaster();
+    master.addEventListener('change', () => {
+      subs.forEach(check => { check.checked = master.checked; });
+      saveCourseSelection();
+    });
+    subs.forEach(check => {
+      check.addEventListener('change', () => {
+        updateMaster();
+        saveCourseSelection();
+      });
+    });
   });
   updateStartBtn();
-
-  // 中专题 checkbox → 联动子专题
-  overlay.querySelectorAll('.detail-topic-check').forEach(function(cb) {
-    cb.addEventListener('change', function() {
-      var t = this.dataset.topic;
-      overlay.querySelectorAll('.detail-sub-check[data-topic="' + CSS.escape(t) + '"]').forEach(function(sc) { sc.checked = cb.checked; });
-      updateStartBtn();
-    });
-  });
-
-  // 子专题 checkbox → 更新父专题
-  overlay.querySelectorAll('.detail-sub-check').forEach(function(cb) {
-    cb.addEventListener('change', function() {
-      var t = this.dataset.topic;
-      var all = overlay.querySelectorAll('.detail-sub-check[data-topic="' + CSS.escape(t) + '"]');
-      var checked = overlay.querySelectorAll('.detail-sub-check[data-topic="' + CSS.escape(t) + '"]:checked');
-      var topicCb = overlay.querySelector('.detail-topic-check[data-topic="' + CSS.escape(t) + '"]');
-      if (topicCb) {
-        topicCb.checked = checked.length === all.length;
-        topicCb.indeterminate = checked.length > 0 && checked.length < all.length;
-      }
-      updateStartBtn();
-    });
-  });
 
   // 关闭
   overlay.querySelector('.topic-detail-close').addEventListener('click', function() { overlay.remove(); });
@@ -2939,55 +3121,21 @@ function openTopicDetail(course, tree) {
   
   // 全选/反选
   overlay.querySelector('.detail-toggle-all-btn').addEventListener('click', function() {
-    var allTopicCbs = overlay.querySelectorAll('.detail-topic-check');
-    var allSubCbs = overlay.querySelectorAll('.detail-sub-check');
-    var allChecked = overlay.querySelectorAll('.detail-topic-check:checked, .detail-sub-check:checked');
-    var toggle = allChecked.length < allTopicCbs.length + allSubCbs.length;
-    allTopicCbs.forEach(function(cb) { cb.checked = toggle; cb.indeterminate = false; });
-    allSubCbs.forEach(function(cb) { cb.checked = toggle; });
-    updateStartBtn();
+    const toggle = subChecks.some(check => !check.checked);
+    topicChecks.forEach(function(cb) {
+      cb.checked = toggle && Boolean(cb.closest('.topic-detail-topic').querySelector('.detail-sub-check'));
+      cb.indeterminate = false;
+    });
+    subChecks.forEach(function(cb) { cb.checked = toggle; });
+    saveCourseSelection();
   });
-// 开始刷题
+  // 开始刷题
   overlay.querySelector('.detail-start-btn').addEventListener('click', function() {
-    var keys = new Set();
-    overlay.querySelectorAll('.detail-topic-check:checked').forEach(function(cb) {
-      var t = cb.dataset.topic;
-      var subChecked = overlay.querySelectorAll('.detail-sub-check[data-topic="' + CSS.escape(t) + '"]:checked');
-      if (subChecked.length === 0) {
-        questions.forEach(function(q) {
-          if (questionCourse(q) !== course) return;
-          if (questionTopic(q) === t) keys.add(questionPathKey(q));
-        });
-      } else {
-        subChecked.forEach(function(sc) {
-          questions.forEach(function(q) {
-            if (questionCourse(q) !== course) return;
-            if (questionTopic(q) !== t) return;
-            if (questionSubtopic(q) === sc.dataset.sub) keys.add(questionPathKey(q));
-          });
-        });
-      }
-    });
-    overlay.querySelectorAll('.detail-sub-check:checked').forEach(function(sc) {
-      var t = sc.dataset.topic;
-      if (!overlay.querySelector('.detail-topic-check[data-topic="' + CSS.escape(t) + '"]:checked')) {
-        questions.forEach(function(q) {
-          if (questionCourse(q) !== course) return;
-          if (questionTopic(q) !== t) return;
-          if (questionSubtopic(q) === sc.dataset.sub) keys.add(questionPathKey(q));
-        });
-      }
-    });
-    if (!keys.size) { alert('请至少选择一个专题或小专题。'); return; }
-    document.querySelectorAll('.topicCheck').forEach(function(c) { c.checked = false; });
-    keys.forEach(function(k) {
-      var cb = document.querySelector('.topicCheck[value="' + CSS.escape(k) + '"]');
-      if (cb) cb.checked = true;
-    });
-    updateAllGroupStates();
-    saveSettings(collectHomeSettings());
+    const available = new Set(allTopicKeys());
+    const keys = selectedCourseKeys().filter(key => available.has(key));
+    if (!keys.length) { alert('请至少选择一个专题或小专题。'); return; }
     overlay.remove();
-    goPractice();
+    goPractice({ restart: true, topics: keys });
   });
 
   // --- 管理操作 ---

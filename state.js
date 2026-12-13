@@ -15,6 +15,32 @@ function getWrongIds() {
   return JSON.parse(localStorage.getItem(WRONG_KEY) || '[]');
 }
 
+function getWrongQuestions(course) {
+  const ids = new Set(getWrongIds());
+  return questions.filter(q => ids.has(q.id) && (course === undefined || questionCourse(q) === course));
+}
+
+function getFavoriteIds() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]');
+    return new Set(Array.isArray(saved) ? saved : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function setQuestionFavorite(id, favorite) {
+  const ids = getFavoriteIds();
+  if (favorite) ids.add(id);
+  else ids.delete(id);
+  localStorage.setItem(FAVORITES_KEY, JSON.stringify([...ids]));
+}
+
+function getFavoriteQuestions(course) {
+  const ids = getFavoriteIds();
+  return questions.filter(q => ids.has(q.id) && (course === undefined || questionCourse(q) === course));
+}
+
 function setWrongIds(ids) {
   localStorage.setItem(WRONG_KEY, JSON.stringify([...new Set(ids)]));
   saveMetaToCloud();
@@ -37,11 +63,14 @@ function normalizeSettingsForSignature(settings) {
     autoSubmit: Boolean(settings.autoSubmit),
     autoNextCorrect: settings.autoNextCorrect !== false,
     count: Number(settings.count || 30),
+    ...(settings.useTypeCounts === true ? { useTypeCounts: true } : {}),
     singleCount: Number(settings.singleCount || 0),
     multipleCount: Number(settings.multipleCount || 0),
     fillCount: Number(settings.fillCount || 0),
     shortCount: Number(settings.shortCount || 0),
     topics: [...(settings.topics || [])].sort(),
+    ...(settings.wrongBookCourse ? { wrongBookCourse: settings.wrongBookCourse } : {}),
+    ...(settings.favoriteCourse ? { favoriteCourse: settings.favoriteCourse } : {}),
   };
 }
 

@@ -288,7 +288,7 @@ function defaultSettings() {
   return {
     mode: 'practice', type: 'all', order: 'random',
     singleFirst: false, shuffleOptions: true, autoSubmit: false, autoNextCorrect: true,
-    count: 30, singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0,
+    count: 30, useTypeCounts: false, singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0,
     topics: allTopicKeys(),
   };
 }
@@ -297,16 +297,14 @@ function readSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
     const merged = { ...defaultSettings(), ...(saved || {}) };
+    if (merged.mode === 'wrong') merged.mode = 'practice';
     const allKeys = allTopicKeys();
-    if (!Array.isArray(merged.topics) || !merged.topics.length) merged.topics = allKeys;
-    // 过滤掉已不存在的 topic key，如果全都不存在则用全部
-    const validKeys = new Set(allKeys);
-    merged.topics = merged.topics.filter(t => validKeys.has(t));
-    if (!merged.topics.length) merged.topics = allKeys;
-    // 兼容旧版本：旧设置保存的是 q.topic，而新版保存的是 course|||topic|||subtopic。
-    if (merged.topics.some(t => !String(t).includes('|||'))) {
-      const oldTopics = new Set(merged.topics);
-      merged.topics = allKeys.filter(key => oldTopics.has(key.split('|||')[1]));
+    if (!Array.isArray(merged.topics)) {
+      merged.topics = allKeys;
+    } else if (merged.topics.length) {
+      // 同时匹配新版路径和旧版专题名，保留用户主动清空的选择。
+      const selected = new Set(merged.topics);
+      merged.topics = allKeys.filter(key => selected.has(key) || selected.has(key.split('|||')[1]));
       if (!merged.topics.length) merged.topics = allKeys;
     }
     merged.count = Math.max(1, Number(merged.count || 30));

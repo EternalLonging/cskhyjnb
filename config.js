@@ -13,6 +13,7 @@ let metaCloudTimer = null;
 const $ = (id) => document.getElementById(id);
 
 const WRONG_KEY = 'quiz_wrong_ids_v1';
+const FAVORITES_KEY = 'quiz_favorite_ids_v1';
 const SETTINGS_KEY = 'quiz_settings_v2';
 const PROGRESS_KEY = 'quiz_progress_v4';
 const NOTE_KEY = 'quiz_question_notes_v1';

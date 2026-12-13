@@ -24,13 +24,8 @@ function bindHome() {
     }
     deferredPrompt = null;
   });
-  initTopics();
-  updateStats();
   $('restartHomeBtn')?.addEventListener('click', () => goPractice({ restart: true }));
   $('historyRecordsBtn')?.addEventListener('click', () => openHistoryRecordsDialog());
-  $('clearWrongBtn')?.addEventListener('click', () => {
-    if (confirm('确定清空错题本吗？')) { setWrongIds([]); updateStats(); }
-  });
   $('manageQuestionsBtn')?.addEventListener('click', () => openQuestionManager());
   $('manageTopicsBtn')?.addEventListener('click', () => {
     ensureAdminUnlocked(openAdvancedTopicManagerDialog);
@@ -82,12 +77,25 @@ function bindHome() {
     topicSearchTimer = setTimeout(initTopics, 120);
   });
   $('clearTopicSearchBtn')?.addEventListener('click', () => { if ($('topicSearchInput')) $('topicSearchInput').value = ''; initTopics(); });
-  document.querySelectorAll('#preferenceBox input, #modeSelect, #typeSelect, #orderSelect, #countInput').forEach(el => el.addEventListener('change', () => saveSettings(collectHomeSettings())));
+  const saveHomePreferences = () => {
+    const settings = collectHomeSettings();
+    updateHomeCountControls(settings);
+    saveSettings(settings);
+  };
+  document.querySelectorAll('#preferenceBox input, #modeSelect, #typeSelect, #orderSelect, #countInput, #useTypeCounts, #typeCountGrid input').forEach(el => {
+    el.addEventListener('change', saveHomePreferences);
+    if (el.type === 'number') {
+      el.addEventListener('input', () => {
+        if (el.value && el.validity.valid) saveHomePreferences();
+      });
+    }
+  });
   $('toggleTopics')?.addEventListener('click', () => {
     const checks = [...document.querySelectorAll('.topicCheck')];
     const allChecked = checks.every(c => c.checked);
     checks.forEach(c => c.checked = !allChecked);
     updateAllGroupStates();
+    saveSettings(collectHomeSettings());
   });
 }
 
@@ -131,6 +139,16 @@ function handleKeyboardControl(event) {
 }
 
 function bindPractice() {
+  document.addEventListener('click', event => {
+    const button = event.target.closest('.question-favorite');
+    if (!button) return;
+    const id = button.dataset.questionId;
+    const favorite = !getFavoriteIds().has(id);
+    setQuestionFavorite(id, favorite);
+    document.querySelectorAll('.question-favorite').forEach(control => {
+      if (control.dataset.questionId === id) updateFavoriteButton(control, favorite);
+    });
+  });
   $('submitBtn')?.addEventListener('click', () => submitAnswer(false));
   $('showBtn')?.addEventListener('click', () => submitAnswer(true));
   $('retryWrongBtn')?.addEventListener('click', beginRetryCurrentWrongQuestion);
@@ -159,7 +177,7 @@ function bindPractice() {
       return;
     }
     clearSavedProgress();
-    startQuiz(readSettings(), { resume: false });
+    startQuiz(state.settings || readSettings(), { resume: false });
   });
   $('manageQuestionsBtn')?.addEventListener('click', () => openQuestionManager(state.current?.id || ''));
   $('editCurrentQuestionBtn')?.addEventListener('click', () => openQuestionManager(state.current?.id || ''));
@@ -191,7 +209,18 @@ function bindPractice() {
     localStorage.removeItem(FORCE_RESTART_KEY);
     clearSavedProgress();
   }
-  startQuiz(readSettings(), { resume: !forceRestart });
+  const settings = readSettings();
+  const wrongBookCourse = sessionStorage.getItem('quiz_pending_wrong_book');
+  const favoriteCourse = sessionStorage.getItem('quiz_pending_favorite_course');
+  if (wrongBookCourse) {
+    sessionStorage.removeItem('quiz_pending_wrong_book');
+    settings.wrongBookCourse = wrongBookCourse;
+  }
+  if (favoriteCourse) {
+    sessionStorage.removeItem('quiz_pending_favorite_course');
+    settings.favoriteCourse = favoriteCourse;
+  }
+  startQuiz(settings, { resume: !forceRestart && !wrongBookCourse && !favoriteCourse });
 }
 
 // 页面卸载/切走时：练习页若做过题则存档历史（移动端 pagehide 比 beforeunload 更可靠），
