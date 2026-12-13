@@ -79,10 +79,17 @@ function sanitizeMarkdownImageUrl(url) {
 
 function renderMarkdown(text) {
   const source = String(text ?? '').replace(/\r\n/g, '\n');
+  const codeTokens = [];
   const imageTokens = [];
   const latexTokens = [];
 
   let prepared = source
+    .replace(/```([\s\S]*?)```|`([^`\n]+)`/g, (_, block, inline) => {
+      const token = `@@MDCODE${codeTokens.length}@@`;
+      const code = escapeHtml(block === undefined ? inline : block.replace(/^\n|\n$/g, ''));
+      codeTokens.push(block === undefined ? `<code>${code}</code>` : `<pre><code>${code}</code></pre>`);
+      return token;
+    })
     // Markdown 图片: ![alt](url)
     .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
       const token = `@@MDIMG${imageTokens.length}@@`;
@@ -111,8 +118,6 @@ function renderMarkdown(text) {
   });
 
   let html = escapeHtml(prepared);
-  html = html.replace(/```([\s\S]*?)```/g, (_, code) => `<pre><code>${code}</code></pre>`);
-  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
   html = html.replace(/^###\s+(.+)$/gm, '<h4>$1</h4>');
   html = html.replace(/^##\s+(.+)$/gm, '<h3>$1</h3>');
   html = html.replace(/^#\s+(.+)$/gm, '<h2>$1</h2>');
@@ -150,6 +155,7 @@ function renderMarkdown(text) {
       : `<span class="katex-fallback">$${escaped}$</span>`;
   });
   html = html.replace(/\n/g, '<br>');
+  html = html.replace(/@@MDCODE(\d+)@@/g, (token, index) => codeTokens[Number(index)] ?? token);
   return html;
 }
 

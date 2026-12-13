@@ -433,6 +433,8 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .review-item { background: white; border: 1px solid var(--line); border-radius: 18px; padding: 16px; line-height: 1.65; }
 .review-item h3 { margin: 0 0 10px; font-size: 18px; }
 .review-answer { color: var(--good); font-weight: 900; }
+.review-item pre { overflow: auto; }
+:is(.markdown-body, #questionText, .answer-box) pre code { padding: 0; background: transparent; }
 
 .history-btn {
   display: inline-flex; align-items: center; border: 0; border-radius: 999px;

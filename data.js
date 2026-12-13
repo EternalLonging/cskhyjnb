@@ -167,10 +167,11 @@ function answerText(q) {
     }
     return q.reference || q.answer || '暂无参考答案';
   }
-  return q.answer.split('').map(letter => {
+  const chosenOptions = q.answer.split('').map(letter => {
     const opt = q.options.find(o => o.label === letter);
     return opt ? `${letter}. ${opt.text}` : letter;
   }).join('；');
+  return [chosenOptions, q.reference].filter(Boolean).join('\n\n');
 }
 
 function questionCourse(q) { return q.course || deriveCourseName(q); }

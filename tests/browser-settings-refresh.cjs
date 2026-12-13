@@ -38,6 +38,30 @@ const checkedTopics = page => page.locator('.topicCheck:checked').evaluateAll(in
 const xiCourse = '习近平新时代中国特色社会主义思想概论';
 const otherCourse = '专业外语';
 
+test('Linux review questions load through the course and retain references and code', async t => {
+  const page = await openHome(t, 'allow');
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  const course = page.locator('.topic-course-card[data-course="Linux 操作系统"]');
+  assert.match(await course.innerText(), /共 194 题，单选 138/);
+  await page.locator('#modeSelect').selectOption('review');
+  await course.locator('.course-name-click').click();
+  await page.locator('.detail-start-btn').click();
+  await page.waitForURL('**/practice.html');
+
+  const items = page.locator('#reviewList .review-item');
+  await items.first().waitFor();
+  assert.equal(await items.count(), 194);
+  const vi = items.filter({ hasText: '使用vi编辑完某文件后' });
+  assert.match(await vi.locator('.review-answer').innerText(), /教材第1部分 §4\.2\.3/);
+  const make = items.filter({ hasText: '有4个以C语言编写的源代码文件' });
+  assert.equal(await make.locator('.review-answer pre code').count(), 2);
+  assert.match(await make.locator('.review-answer pre code').first().textContent(), /\n\tgcc -o main/);
+  const cmake = items.filter({ hasText: '逐句分析下列 CMakeLists.txt' });
+  assert.equal(await cmake.locator('h3 pre code').count(), 7);
+  const regexQuestion = items.filter({ hasText: '^\\d+$' }).first();
+  assert.equal(await regexQuestion.locator('h3 code').first().textContent(), '^\\d+$');
+});
+
 test('old type quotas no longer filter Xi practice unless explicitly enabled', async t => {
   const page = await openHome(t);
   await page.evaluate(() => {

@@ -1319,7 +1319,7 @@ function submitAnswer(forceShow=false) {
 
   const record = historyRecordForIndex(state.currentIndex);
   const wrongIds = getWrongIds();
-  if (!forceShow) {
+  if (!forceShow && !referenceOnlyShort) {
     if (correct) setWrongIds(wrongIds.filter(id => id !== q.id));
     else setWrongIds([...wrongIds, q.id]);
   } else if (record?.result === 'wrong') {
