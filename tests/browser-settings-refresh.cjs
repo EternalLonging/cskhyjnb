@@ -38,6 +38,41 @@ const checkedTopics = page => page.locator('.topicCheck:checked').evaluateAll(in
 const xiCourse = '习近平新时代中国特色社会主义思想概论';
 const otherCourse = '专业外语';
 
+test('Q and E navigate the round and R toggles the current favorite', async t => {
+  const page = await openHome(t);
+  await page.setViewportSize({ width: 1365, height: 900 });
+  await page.locator('#typeSelect').selectOption('single');
+  await page.locator('#countInput').fill('2');
+  await page.locator('#restartHomeBtn').click();
+  await page.waitForURL('**/practice.html');
+  const meta = page.locator('#questionMeta');
+  const favorite = meta.locator('.question-favorite');
+  await favorite.waitFor();
+  await page.keyboard.press('q');
+  assert.match(await meta.innerText(), /第 1 \/ 2 题/);
+
+  await page.locator('#optionsBox input').first().click();
+  await page.locator('#optionsBox input').first().focus();
+  await page.keyboard.press('r');
+  assert.equal(await favorite.getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('e');
+  assert.match(await meta.innerText(), /第 2 \/ 2 题/);
+  await page.keyboard.press('e');
+  assert.match(await meta.innerText(), /第 2 \/ 2 题/);
+  await page.keyboard.press('q');
+  assert.match(await meta.innerText(), /第 1 \/ 2 题/);
+  assert.equal(await page.locator('#optionsBox input').first().isChecked(), true);
+  assert.equal(await favorite.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#historyPanel').isVisible(), false);
+
+  await page.keyboard.press('r');
+  assert.equal(await favorite.getAttribute('aria-pressed'), 'false');
+  await page.keyboard.press('e');
+  await page.reload();
+  await favorite.waitFor();
+  assert.match(await meta.innerText(), /第 2 \/ 2 题/);
+});
+
 test('Linux review questions load through the course and retain references and code', async t => {
   const page = await openHome(t, 'allow');
   await page.waitForFunction(() => navigator.serviceWorker.controller);

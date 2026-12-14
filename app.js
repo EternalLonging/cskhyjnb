@@ -31,6 +31,7 @@ function bindHome() {
     ensureAdminUnlocked(openAdvancedTopicManagerDialog);
   });
   $('manualBtn')?.addEventListener('click', renderManualDialog);
+  $('feedbackBtn')?.addEventListener('click', renderFeedbackDialog);
   initHomeLocalAiChat?.();
   restoreHomeAiChatFromSession?.();
   initHomeAiResizeHandle?.();
@@ -109,8 +110,20 @@ function isTypingInForm() {
 
 function handleKeyboardControl(event) {
   if (!isDesktopHistoryLayout()) return;
-  if (isTypingInForm()) return;
   if (state.settings?.mode === 'review') return;
+  const shortcut = event.key.toLowerCase();
+  if (['q', 'e', 'r'].includes(shortcut)) {
+    const focusedOption = document.activeElement?.matches('#optionsBox input');
+    if ((isTypingInForm() && !focusedOption) || event.defaultPrevented || event.isComposing ||
+        event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.repeat) return;
+    const card = $('questionCard');
+    if (!card || card.classList.contains('hidden') || !state.current) return;
+    event.preventDefault();
+    if (shortcut === 'r') card.querySelector('.question-favorite')?.click();
+    else jumpToHistoryQuestion(state.currentIndex + (shortcut === 'q' ? -1 : 1));
+    return;
+  }
+  if (isTypingInForm()) return;
   const key = event.key;
   if (['1', '2', '3', '4'].includes(key)) {
     event.preventDefault();

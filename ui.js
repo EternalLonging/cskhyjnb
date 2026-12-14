@@ -266,7 +266,7 @@ function renderManualDialog() {
       <p><b>同步模式</b>：输入同步码和邀请码后使用；同一同步码本设备只需验证一次。题解和评论全站共享，进度按同步码独立保存。</p>
       <p><b>单机模式</b>：不需要同步码，会读取云端题库修改；进度只保存在当前设备，不能查看、发布或编辑云端题解评论。</p>
       <p><b>Markdown</b>：题干、选项、题解和评论支持换行、**加粗**、\`代码\`、标题和列表。</p>
-      <p><b>快捷键</b>：电脑端 1-4 选择 A-D，5 直接看答案，空格=提交/下一题/看答案。</p>
+      <p><b>快捷键</b>：电脑端 Q 看上一题，E 看下一题，R 收藏或取消收藏，1-4 选择 A-D，5 直接看答案，空格=提交/下一题/看答案。</p>
       <p><b>题库管理</b>：输入管理密码后可添加、修改、删除题目，导入/导出题库，修改专题和邀请码。</p>
     </div>
     <button class="primary" id="manualCloseBtn" type="button">知道了</button>
@@ -274,6 +274,42 @@ function renderManualDialog() {
   document.body.appendChild(overlay);
   overlay.querySelector('#manualCloseBtn')?.addEventListener('click', () => overlay.remove());
   overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+}
+
+function renderFeedbackDialog() {
+  document.getElementById('feedbackOverlay')?.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'feedbackOverlay';
+  overlay.className = 'auth-overlay feedback-overlay';
+  overlay.innerHTML = `<form class="auth-card feedback-card">
+    <h1>意见箱</h1>
+    <p>欢迎反馈问题或提出改进建议。</p>
+    <label class="field-label" for="feedbackTitle">标题</label>
+    <input id="feedbackTitle" name="title" type="text" maxlength="120" required placeholder="简要描述你的意见" />
+    <label class="field-label" for="feedbackBody">意见内容</label>
+    <textarea id="feedbackBody" name="body" rows="6" maxlength="5000" required placeholder="请描述遇到的问题或建议"></textarea>
+    <div class="actions">
+      <button class="primary" type="submit">前往 GitHub 提交</button>
+      <button class="ghost" id="feedbackCancelBtn" type="button">取消</button>
+    </div>
+    <p class="feedback-tip">点击后会打开 GitHub 意见草稿，你可以检查内容并确认发布。</p>
+  </form>`;
+  document.body.appendChild(overlay);
+  const form = overlay.querySelector('form');
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    const title = form.elements.title.value.trim();
+    const body = form.elements.body.value.trim();
+    if (!title || !body) return;
+    const issueUrl = new URL('https://github.com/EternalLonging/cskhyjnb/issues/new');
+    issueUrl.searchParams.set('title', title);
+    issueUrl.searchParams.set('body', body);
+    window.open(issueUrl.href, '_blank', 'noopener,noreferrer');
+    overlay.remove();
+  });
+  overlay.querySelector('#feedbackCancelBtn')?.addEventListener('click', () => overlay.remove());
+  overlay.addEventListener('click', event => { if (event.target === overlay) overlay.remove(); });
 }
 
 const courseBooks = {
@@ -1263,7 +1299,7 @@ function isDesktopHistoryLayout() {
 function jumpToHistoryQuestion(index) {
   const num = Number(index);
   if (!Number.isInteger(num) || num < 0 || num >= state.pool.length) return;
-  const keepHistoryOpen = isDesktopHistoryLayout();
+  const keepHistoryOpen = state.historyOpen && isDesktopHistoryLayout();
   state.currentIndex = num;
   if (!keepHistoryOpen) closeHistory(false);
   renderQuestion();
