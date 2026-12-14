@@ -2542,6 +2542,20 @@ body.auth-locked .app-shell {
 }
 .topic-detail-header h2 { font-size: 18px; margin: 0; flex: 1; }
 .topic-detail-hdr-btns { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+.topic-detail-course-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 12px;
+}
+.topic-detail-course-header h2 {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.topic-detail-course-header .topic-detail-hdr-btns {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+}
 .topic-detail-close {
   background: none; border: none; font-size: 22px; cursor: pointer; color: #999;
   padding: 0 4px; line-height: 1;

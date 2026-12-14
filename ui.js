@@ -3060,15 +3060,15 @@ function openTopicDetail(course, tree) {
   overlay.className = 'topic-detail-overlay';
   overlay.innerHTML =
     '<div class="topic-detail-card">' +
-    '<div class="topic-detail-header">' +
+    '<div class="topic-detail-header topic-detail-course-header">' +
       '<h2>' + escapeHtml(course) + '</h2>' +
+      '<button class="topic-detail-close" type="button" aria-label="关闭课程详情">&times;</button>' +
       '<div class="topic-detail-hdr-btns">' +
         '<button class="detail-toggle-all-btn link-btn" type="button">全选/反选</button>' +
         '<button class="detail-start-btn btn-go-sm" type="button">开始刷题（已选 0 项）</button>' +
         '<button class="detail-docs-btn btn-edit-sm" type="button">资料</button>' +
         '<button class="detail-rename-course-btn btn-edit-sm" type="button">重命名</button>' +
         '<button class="detail-delete-course-btn btn-danger-sm" type="button">删除课程</button>' +
-        '<button class="topic-detail-close" type="button">&times;</button>' +
       '</div>' +
     '</div>' +
     '<div class="topic-detail-stats">' + countSummaryText(info) + '</div>' +

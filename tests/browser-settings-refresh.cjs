@@ -152,6 +152,30 @@ test('Xi practice can recover when enabled quotas request only unavailable types
   assert.deepEqual(await round(), expected);
 });
 
+test('the Xi course dialog keeps the title and actions compact and inside the card', async t => {
+  const page = await openHome(t);
+  const course = page.locator('.topic-course-card[data-course="' + xiCourse + '"]');
+  for (const width of [840, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await course.locator('.course-name-click').click();
+    const card = page.locator('.topic-detail-card');
+    const layout = await card.evaluate(element => {
+      const header = element.querySelector('.topic-detail-header');
+      const title = header.querySelector('h2');
+      const cardBounds = element.getBoundingClientRect();
+      return {
+        titleHeight: title.getBoundingClientRect().height,
+        lineHeight: parseFloat(getComputedStyle(title).lineHeight) || parseFloat(getComputedStyle(title).fontSize) * 1.25,
+        overflowing: [...header.querySelectorAll('button')].filter(button =>
+          button.getBoundingClientRect().right > cardBounds.right).map(button => button.textContent),
+      };
+    });
+    assert.ok(layout.titleHeight <= 2 * layout.lineHeight, `Title is ${layout.titleHeight}px tall at ${width}px`);
+    assert.deepEqual(layout.overflowing, [], `Actions overflow at ${width}px`);
+    await card.locator('.topic-detail-close').click();
+  }
+});
+
 test('course cards keep both books below the title and counts at desktop and mobile widths', async t => {
   const page = await openHome(t);
   for (const width of [1365, 1140, 390]) {
