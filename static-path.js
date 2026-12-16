@@ -15,6 +15,9 @@ function resolveStaticPath(rootDir, requestUrl) {
 
   // Normalize Windows separators before resolving the request below the root.
   const urlPath = decodedPath.replace(/\\/g, '/');
+  if (urlPath.split('/').some(segment => segment.startsWith('.') && segment !== '.' && segment !== '..')) {
+    return { ok: false, statusCode: 403, message: 'Forbidden' };
+  }
   const rootedRequestPath = urlPath.startsWith('/') ? urlPath : `/${urlPath}`;
   const filePath = path.resolve(rootPath, `.${rootedRequestPath}`);
   const relativePath = path.relative(rootPath, filePath);

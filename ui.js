@@ -281,35 +281,141 @@ function renderFeedbackDialog() {
   const overlay = document.createElement('div');
   overlay.id = 'feedbackOverlay';
   overlay.className = 'auth-overlay feedback-overlay';
-  overlay.innerHTML = `<form class="auth-card feedback-card">
-    <h1>意见箱</h1>
-    <p>欢迎反馈问题或提出改进建议。</p>
+  overlay.innerHTML = `<form class="auth-card feedback-card" role="dialog" aria-modal="true" aria-labelledby="feedbackHeading">
+    <h1 id="feedbackHeading">意见箱</h1>
+    <p>提交的意见仅网站管理员可查看。</p>
     <label class="field-label" for="feedbackTitle">标题</label>
     <input id="feedbackTitle" name="title" type="text" maxlength="120" required placeholder="简要描述你的意见" />
     <label class="field-label" for="feedbackBody">意见内容</label>
     <textarea id="feedbackBody" name="body" rows="6" maxlength="5000" required placeholder="请描述遇到的问题或建议"></textarea>
+    <p class="feedback-status" role="status"></p>
     <div class="actions">
-      <button class="primary" type="submit">前往 GitHub 提交</button>
+      <button class="primary" type="submit">提交意见</button>
       <button class="ghost" id="feedbackCancelBtn" type="button">取消</button>
     </div>
-    <p class="feedback-tip">点击后会打开 GitHub 意见草稿，你可以检查内容并确认发布。</p>
+    <button class="link-btn feedback-admin-btn" type="button">查看反馈（管理员）</button>
   </form>`;
   document.body.appendChild(overlay);
   const form = overlay.querySelector('form');
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    if (!form.reportValidity()) return;
-    const title = form.elements.title.value.trim();
-    const body = form.elements.body.value.trim();
-    if (!title || !body) return;
-    const issueUrl = new URL('https://github.com/EternalLonging/cskhyjnb/issues/new');
-    issueUrl.searchParams.set('title', title);
-    issueUrl.searchParams.set('body', body);
-    window.open(issueUrl.href, '_blank', 'noopener,noreferrer');
-    overlay.remove();
+  const titleInput = form.elements.title;
+  const bodyInput = form.elements.body;
+  const submit = form.querySelector('[type="submit"]');
+  const cancel = form.querySelector('#feedbackCancelBtn');
+  const admin = form.querySelector('.feedback-admin-btn');
+  const status = form.querySelector('[role="status"]');
+  let requestId;
+  form.addEventListener('input', () => {
+    requestId = undefined;
+    status.textContent = '';
   });
-  overlay.querySelector('#feedbackCancelBtn')?.addEventListener('click', () => overlay.remove());
-  overlay.addEventListener('click', event => { if (event.target === overlay) overlay.remove(); });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const title = titleInput.value.trim();
+    const body = bodyInput.value.trim();
+    if (!title || !body) {
+      status.textContent = '请填写标题和意见内容。';
+      (title ? bodyInput : titleInput).focus();
+      return;
+    }
+    requestId ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), byte =>
+      byte.toString(16).padStart(2, '0')).join('');
+    submit.disabled = cancel.disabled = admin.disabled = true;
+    titleInput.readOnly = bodyInput.readOnly = true;
+    status.textContent = '正在提交…';
+    try {
+      await submitSiteFeedback(requestId, title, body);
+      form.reset();
+      requestId = undefined;
+      status.textContent = '意见已提交。';
+    } catch (error) {
+      status.textContent = isMissingRpcError(error) ? '意见箱服务暂未启用。' : '提交失败，内容已保留，请稍后重试。';
+    } finally {
+      submit.disabled = cancel.disabled = admin.disabled = false;
+      titleInput.readOnly = bodyInput.readOnly = false;
+    }
+  });
+  const close = () => {
+    overlay.remove();
+    $('feedbackBtn')?.focus();
+  };
+  cancel.addEventListener('click', close);
+  overlay.addEventListener('click', event => {
+    if (event.target === overlay && !submit.disabled) close();
+  });
+  admin.addEventListener('click', () => {
+    if (document.querySelector('.admin-password-overlay')) return;
+    ensureAdminUnlocked(() => {
+      overlay.remove();
+      openFeedbackInbox();
+    }, { title: '反馈管理', description: '输入管理密码以查看收到的意见。', submitLabel: '查看反馈' });
+  });
+  titleInput.focus();
+}
+
+function openFeedbackInbox() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'auth-card feedback-inbox';
+  dialog.setAttribute('aria-labelledby', 'feedbackInboxTitle');
+  dialog.innerHTML = `
+    <header>
+      <h2 id="feedbackInboxTitle">收到的反馈</h2>
+      <form method="dialog"><button class="ghost" type="submit" autofocus>关闭</button></form>
+    </header>
+    <p class="feedback-status" role="status"></p>
+    <ul class="feedback-items"></ul>
+    <div class="feedback-inbox-actions">
+      <button class="ghost" type="button" data-refresh>刷新</button>
+      <button class="ghost" type="button" data-more hidden>加载更早的反馈</button>
+    </div>`;
+  document.body.appendChild(dialog);
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    $('feedbackBtn')?.focus();
+  });
+  dialog.showModal();
+
+  const status = dialog.querySelector('[role="status"]');
+  const list = dialog.querySelector('.feedback-items');
+  const refresh = dialog.querySelector('[data-refresh]');
+  const more = dialog.querySelector('[data-more]');
+  const pageSize = 20;
+  let cursor = null;
+
+  const load = async (beforeId = null) => {
+    refresh.disabled = more.disabled = true;
+    status.textContent = '正在加载…';
+    try {
+      const records = await listSiteFeedback(beforeId);
+      const page = records.slice(0, pageSize);
+      if (beforeId === null) list.replaceChildren();
+      list.insertAdjacentHTML('beforeend', page.map(record => `
+        <li><h3>${escapeHtml(record.title)}</h3>
+        <time datetime="${escapeHtml(record.created_at)}">${formatTime(Date.parse(record.created_at))}</time>
+        <p>${escapeHtml(record.body)}</p></li>`).join(''));
+      cursor = page.at(-1)?.id ?? null;
+      more.hidden = records.length <= pageSize;
+      status.textContent = list.children.length ? '' : '还没有收到反馈。';
+    } catch (error) {
+      if (error?.code === '42501' || error?.code === '22023') {
+        list.replaceChildren();
+        more.hidden = true;
+      }
+      if (error?.code === '22023') {
+        status.textContent = '请在题库管理中修改默认管理密码，再查看反馈。';
+      } else if (error?.code === '42501') {
+        sessionStorage.removeItem(ADMIN_AUTH_KEY);
+        status.textContent = '管理密码验证失败，请关闭后重新验证。';
+      } else {
+        status.textContent = isMissingRpcError(error) ? '意见箱服务暂未启用。' : '加载失败，请稍后重试。';
+      }
+    } finally {
+      refresh.disabled = more.disabled = false;
+    }
+  };
+  refresh.addEventListener('click', () => load());
+  more.addEventListener('click', () => load(cursor));
+  load();
 }
 
 const courseBooks = {
@@ -960,6 +1066,7 @@ function restoreSolvedQuestion(record) {
   }
   $('submitBtn')?.classList.add('hidden');
   $('showBtn')?.classList.add('hidden');
+  $('localAiJudgeBtn')?.classList.add('hidden');
   if (record.result === 'wrong') $('retryWrongBtn')?.classList.remove('hidden');
   else $('retryWrongBtn')?.classList.add('hidden');
   $('nextBtn')?.classList.remove('hidden');
@@ -986,7 +1093,8 @@ function resetWrongQuestionForRetry(record) {
   $('showBtn')?.classList.remove('hidden');
   $('retryWrongBtn')?.classList.add('hidden');
   $('nextBtn')?.classList.add('hidden');
-  { const jb = $('localAiJudgeBtn'); if (jb) jb.style.display = isChoiceType(q.type) ? 'none' : ''; }
+  if ($('localAiJudgeStatus')) $('localAiJudgeStatus').textContent = '';
+  resetAiJudgeForQuestion();
   renderQuestionNotes(state.current);
 }
 
@@ -1040,7 +1148,8 @@ function renderQuestion() {
   $('showBtn')?.classList.remove('hidden');
   $('retryWrongBtn')?.classList.add('hidden');
   $('nextBtn')?.classList.add('hidden');
-  { const jb = $('localAiJudgeBtn'); if (jb) jb.style.display = isChoiceType(q.type) ? 'none' : ''; }
+  if ($('localAiJudgeStatus')) $('localAiJudgeStatus').textContent = '';
+  resetAiJudgeForQuestion();
   if ($('nextBtn')) $('nextBtn').textContent = '下一题';
   if ($('questionMeta')) $('questionMeta').innerHTML = `<span>第 ${state.currentIndex + 1} / ${state.pool.length} 题</span><span>${escapeHtml(q.topic)}</span><span>${renderTypeName(q.type)}</span><span>原题号 ${q.number}</span>${isChoiceType(q.type) ? `<span>${q.optionShuffled ? '选项已乱序' : '选项未乱序'}</span>` : ''}${questionFavoriteButton(q, getFavoriteIds().has(q.id))}`;
   if ($('questionText')) $('questionText').innerHTML = renderMarkdown(q.text);
@@ -1377,6 +1486,7 @@ function submitAnswer(forceShow=false) {
   renderQuestionNotes(q);
   $('submitBtn')?.classList.add('hidden');
   $('showBtn')?.classList.add('hidden');
+  $('localAiJudgeBtn')?.classList.add('hidden');
   if (record?.result === 'wrong') $('retryWrongBtn')?.classList.remove('hidden');
   else $('retryWrongBtn')?.classList.add('hidden');
   $('nextBtn')?.classList.remove('hidden');
@@ -1482,7 +1592,11 @@ function adminTopicOptions() {
   return Object.keys(summary).sort((a, b) => a.localeCompare(b, 'zh-CN'));
 }
 
-async function ensureAdminUnlocked(action) {
+async function ensureAdminUnlocked(action, {
+  title = '题库管理密码',
+  description = '添加、修改、删除题目和选项需要输入管理密码。',
+  submitLabel = '进入题库管理',
+} = {}) {
   await loadAdminPasswordFromCloud();
   if (sessionStorage.getItem(ADMIN_AUTH_KEY) === 'ok' && getAdminCredential()) {
     action();
@@ -1492,10 +1606,10 @@ async function ensureAdminUnlocked(action) {
   overlay.className = 'auth-overlay admin-password-overlay';
   overlay.innerHTML = `
     <div class="auth-card">
-      <h1>题库管理密码</h1>
-      <p>添加、修改、删除题目和选项需要输入管理密码。</p>
+      <h1>${escapeHtml(title)}</h1>
+      <p>${escapeHtml(description)}</p>
       <input id="adminPasswordInput" type="password" autocomplete="current-password" placeholder="请输入管理密码" />
-      <button id="adminPasswordSubmit" class="primary" type="button">进入题库管理</button>
+      <button id="adminPasswordSubmit" class="primary" type="button">${escapeHtml(submitLabel)}</button>
       <button id="adminPasswordCancel" class="ghost" type="button">取消</button>
       <div id="adminPasswordError" class="auth-error"></div>
       <span class="auth-hint">管理密码由云端验证，不会下载到浏览器。</span>

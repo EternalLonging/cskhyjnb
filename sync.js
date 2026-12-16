@@ -161,6 +161,28 @@ async function loadAdminPasswordFromCloud() {
   return false;
 }
 
+async function submitSiteFeedback(requestId, title, body) {
+  const client = initSupabaseClient();
+  if (!client) throw new Error('无法连接数据库');
+  const { error } = await client.rpc('submit_site_feedback', {
+    p_request_id: requestId,
+    p_title: title,
+    p_body: body,
+  });
+  if (error) throw error;
+}
+
+async function listSiteFeedback(beforeId) {
+  const client = initSupabaseClient();
+  if (!client) throw new Error('无法连接数据库');
+  const { data, error } = await client.rpc('admin_list_site_feedback', {
+    p_admin_password: getAdminCredential(),
+    p_before_id: beforeId,
+  });
+  if (error) throw error;
+  return data;
+}
+
 const syncState = {
   client: null,
   clientSyncKey: '',

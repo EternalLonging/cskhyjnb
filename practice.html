@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="3.png" />
   <link rel="icon" type="image/png" href="3.png" />
 
-  <link rel="stylesheet" href="style.css?v=27" />
+  <link rel="stylesheet" href="style.css?v=29" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
 </head>
 <body data-page="practice">
@@ -25,7 +25,7 @@
         <h1>开始刷题</h1>
         <p id="practiceSub">正在加载题目...</p>
       </div>
-      <div class="topbar-actions"><button id="manageQuestionsBtn" class="ghost small-btn" type="button">题库管理</button><button id="localAiBtn" class="ghost small-btn" type="button">问 AI</button><button id="restartBtn" class="ghost small-btn" type="button">重开本轮</button></div>
+      <div class="topbar-actions"><button id="manageQuestionsBtn" class="ghost small-btn" type="button">题库管理</button><button id="localAiBtn" class="ghost small-btn" type="button">AI 答疑</button><button id="restartBtn" class="ghost small-btn" type="button">重开本轮</button></div>
     </header>
 
     <main class="panel quiz-panel single-page-quiz">
@@ -71,7 +71,7 @@
         <div id="answerBox" class="answer-box hidden"></div>
         <div class="actions">
           <button id="submitBtn" class="primary" type="button">提交答案</button>
-          <button id="localAiJudgeBtn" class="ghost" type="button" title="AI 判断本题答案" style="display:none;">AI 判断答案</button>
+          <button id="localAiJudgeBtn" class="ghost" type="button" title="只判定这次填空或简答，不进入答疑对话">AI 判题</button><span id="localAiJudgeStatus" class="local-ai-judge-status" role="status" aria-live="polite"></span>
           <button id="showBtn" class="ghost" type="button">直接看答案</button>
           <button id="retryWrongBtn" class="ghost hidden" type="button">重新作答</button>
           <button id="nextBtn" class="primary hidden" type="button">下一题</button>
@@ -115,11 +115,11 @@
         </div>
       </section>
 
-        <section id="localAiPanel" class="local-ai-panel hidden" aria-label="本机 AI 问答">
+        <section id="localAiPanel" class="local-ai-panel hidden" aria-label="AI 答疑">
           <div class="local-ai-panel-head">
             <div>
-              <h2>本机 AI 问答</h2>
-              <p>针对当前题目提问，或让 AI 帮忙分析</p>
+              <h2>AI 答疑</h2>
+              <p>讲解题目和知识点；答疑不会改变本题判题结果。</p>
             </div>
             <div class="local-ai-panel-actions">
               <button id="localAiSettingsBtn" class="ghost small-btn" type="button" title="AI 设置">?</button>
@@ -129,7 +129,7 @@
           </div>
           <div id="localAiOutput" class="local-ai-output markdown-body"></div>
           <div class="local-ai-chat">
-            <textarea id="localAiQuestionInput" rows="2" placeholder="针对当前题目提问，例如：为什么 B 不对？"></textarea>
+            <textarea id="localAiQuestionInput" rows="2" placeholder="针对题目或知识点提问，例如：为什么 B 不对？"></textarea>
             <button id="localAiAskBtn" class="ghost" type="button">发送</button>
           </div>
         </section>
@@ -147,21 +147,18 @@
   <script src="questions_linux_review.js?v=1"></script>
   <script src="cet6-data.js?v=20"></script>
   <script src="cet6-transcripts.js?v=3"></script>
-  <script src="config.js?v=61"></script>
-  <script src="utils.js?v=61"></script>
-  <script src="manual.js?v=64"></script>
+  <script src="config.js?v=62"></script>  <script src="utils.js?v=61"></script>
+  <script src="manual.js?v=65"></script>
   <script src="data.js?v=65"></script>
-  <script src="sync.js?v=62"></script>
+  <script src="sync.js?v=63"></script>
   <script src="state.js?v=63"></script>
-  <script src="ui.js?v=71"></script>
-  <script src="local-ai.js?v=60"></script>
-  <script src="cet6.js?v=22"></script>
+  <script src="ui.js?v=73"></script>  <script src="local-ai.js?v=62"></script>  <script src="cet6.js?v=22"></script>
   <script src="app.js?v=65"></script>
 
   <!-- PWA: register service worker -->
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('sw.js?v=37');
+      navigator.serviceWorker.register('sw.js?v=40');
     }
   </script>
 </body>

@@ -32,6 +32,9 @@ test('resolveStaticPath rejects malformed encoding and every root escape form', 
   assert.equal(resolveStaticPath(rootDir, '/%2e%2e/secret.txt').statusCode, 403);
   assert.equal(resolveStaticPath(rootDir, '/..%5csecret.txt').statusCode, 403);
   assert.equal(resolveStaticPath(rootDir, '/../site-secret/secret.txt').statusCode, 403);
+  assert.equal(resolveStaticPath(rootDir, '/.env.local').statusCode, 403);
+  assert.equal(resolveStaticPath(rootDir, '/%2eenv.local').statusCode, 403);
+  assert.equal(resolveStaticPath(rootDir, '/.git/config').statusCode, 403);
 
   const valid = resolveStaticPath(rootDir, '/%E4%B8%AD%E6%96%87.html?v=1');
   assert.equal(valid.ok, true);
@@ -45,6 +48,7 @@ test('development server serves valid paths, blocks traversal, and binds to loca
   fs.mkdirSync(rootDir);
   fs.mkdirSync(siblingDir);
   fs.writeFileSync(path.join(rootDir, 'index.html'), '<h1>home</h1>');
+  fs.writeFileSync(path.join(rootDir, '.env.local'), 'TEST_SECRET=private');
   fs.writeFileSync(path.join(rootDir, '\u4e2d\u6587.html'), '<h1>unicode</h1>');
   fs.writeFileSync(path.join(siblingDir, 'secret.txt'), 'secret');
 
@@ -79,6 +83,7 @@ test('development server serves valid paths, blocks traversal, and binds to loca
   assert.deepEqual(audio.body, Buffer.from([2, 3, 4]));
 
   assert.equal((await request(address.port, '/%E0%A4%A')).statusCode, 400);
+  assert.equal((await request(address.port, '/.env.local')).statusCode, 403);
   assert.equal((await request(address.port, '/%2e%2e/site-secret/secret.txt')).statusCode, 403);
   assert.equal((await request(address.port, '/..%5csite-secret%5csecret.txt')).statusCode, 403);
 });

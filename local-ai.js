@@ -2,7 +2,7 @@
 
 const localAiChat = {
   questionId: null,
-  messages: [],
+  discussionMessages: [],
   imageUrls: [],
   images: [],
   imagesLoaded: false
@@ -76,10 +76,10 @@ function localAiRequestOptions() {
 }
 
 function isPublicAiMode() {
-  const ep = (localStorage.getItem(PUBLIC_AI_ENDPOINT_STORAGE) || '').trim();
+  const ep = String(PUBLIC_AI_ENDPOINT || '').trim();
   if (!ep) return false;
-  // localhost/127.0.0.1 走 Ollama 原生格式
-  if (/^(https?:\/\/)?(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(ep)) return false;
+  // 只有 Ollama 原生端点使用 Ollama 请求格式，本地共享代理仍是 OpenAI 兼容格式。
+  if (/^(https?:\/\/)?(127\.0\.0\.1|localhost)(:\d+)?\/api\/chat$/i.test(ep)) return false;
   return true;
 }
 
@@ -108,6 +108,9 @@ function localAiRequestBody(messages) {
 
 async function askLocalOllamaMessagesStream(messages, onText) {
   const headers = { 'Content-Type': 'application/json' };
+  if (PUBLIC_AI_ENDPOINT.startsWith(`${SUPABASE_URL}/functions/`)) {
+    headers.apikey = SUPABASE_KEY;
+  }
   if (PUBLIC_AI_TOKEN) headers.Authorization = `Bearer ${PUBLIC_AI_TOKEN}`;
   const res = await fetch(AI_CHAT_ENDPOINT, {
     method: 'POST',
@@ -313,15 +316,31 @@ function ensureLocalAiChatForCurrentQuestion() {
   if (!q) return;
   if (localAiChat.questionId === q.id) return;
   localAiChat.questionId = q.id;
-  localAiChat.messages = [
+  localAiChat.discussionMessages = [
     {
       role: 'user',
-      content: `下面是当前题目上下文，后续所有回答都围绕这道题：\n${buildLocalAiQuestionContext(q)}`
+      content: `下面是当前题目的上下文，只用于答疑和解释：\n${buildLocalAiQuestionContext(q)}`
     }
   ];
   localAiChat.imageUrls = [];
   localAiChat.images = [];
   localAiChat.imagesLoaded = false;
+}
+
+function localAiDiscussionRuleMessage() {
+  return {
+    role: 'user',
+    content: [
+      '这是学习答疑对话，只解释知识、题意、思路和参考答案。',
+      '不要判定用户作答正确或错误，不要改变已经记录的答题结果。',
+      '不要输出 AI_JUDGE、EDIT_ANSWER、EDIT_OPTION、EDIT_TEXT 或 EDIT_REFERENCE 程序标记。',
+      '保持你原有的本地模型人格和口吻。',
+      '不要输出思考过程或 <think> 内容。',
+      '不要使用 emoji、小表情、颜文字或装饰性表情符号。',
+      '回答支持 Markdown 和 LaTeX：行内公式用 $...$，独立公式用 $$...$$。',
+      `回答必须控制在 ${localAiDeepThink ? LOCAL_AI_DEEP_LIMIT : LOCAL_AI_FAST_LIMIT} tokens 以内。`
+    ].join('\n')
+  };
 }
 
 function appendLocalAiMessage(role, text) {
@@ -385,11 +404,11 @@ function resetLocalAiPanel() {
   if ($('localAiQuestionInput')) $('localAiQuestionInput').value = '';
   if (btn) {
     btn.disabled = false;
-    btn.textContent = '问 AI';
+    btn.textContent = 'AI 答疑';
   }
   syncLocalAiThinkButton();
   localAiChat.questionId = null;
-  localAiChat.messages = [];
+  localAiChat.discussionMessages = [];
   localAiChat.imageUrls = [];
   localAiChat.images = [];
   localAiChat.imagesLoaded = false;
@@ -398,7 +417,7 @@ function resetLocalAiPanel() {
 function clearQuestionLocalAiContext() {
   const q = state.current;
   localAiChat.questionId = null;
-  localAiChat.messages = [];
+  localAiChat.discussionMessages = [];
   localAiChat.imageUrls = [];
   localAiChat.images = [];
   localAiChat.imagesLoaded = false;
@@ -441,7 +460,7 @@ async function askLocalAiFollowup() {
   input.value = '';
   if (output.querySelector('.local-ai-hint')) output.innerHTML = '';
   appendLocalAiMessage('user', question);
-  localAiChat.messages.push({ role: 'user', content: question });
+  localAiChat.discussionMessages.push({ role: 'user', content: question });
 
   const loading = document.createElement('div');
   loading.className = 'local-ai-loading';
@@ -452,36 +471,20 @@ async function askLocalAiFollowup() {
   try {
     const images = await ensureLocalAiImagesForCurrentQuestion();
     if (images.length) loading.textContent = `AI 正在结合 ${images.length} 张题图回答...`;
-    const context = { ...localAiChat.messages[0] };
+    const context = { ...localAiChat.discussionMessages[0] };
     if (images.length) context.images = images;
-    // 检测用户是否在申诉（上一轮 AI 刚判题且用户异议）
-    let appealHint = '';
-    if (state.checked) {
-      const lastRecord = (state.history || []).find(h => h.roundIndex === state.currentIndex);
-      if (lastRecord && lastRecord.result === 'wrong') {
-        appealHint = '\n\n用户在对刚才的判题结果提出申诉，请认真重新评估。如果用户的理由合理，请改变你的判断并输出 [[AI_JUDGE:正确]] 或 [[AI_JUDGE:部分正确]]。';
-      }
-    }
-    const userMsg = appealHint ? { role: 'user', content: question + appealHint } : localAiChat.messages[localAiChat.messages.length - 1];
-    if (appealHint) localAiChat.messages[localAiChat.messages.length - 1] = userMsg;
-    const recent = localAiChat.messages.slice(1).slice(-7);
+    const recent = localAiChat.discussionMessages.slice(1).slice(-7);
     const manualContext = localAiManualContextMessage(question);
     const manualMessages = manualContext ? [manualContext] : [];
     const messageDiv = document.createElement('div');
     messageDiv.className = 'local-ai-message assistant';
     output.appendChild(messageDiv);
-    const text = await askLocalOllamaMessagesStream([localAiSiteRuleMessage(), ...manualMessages, context, ...recent], (partial) => {
+    const text = await askLocalOllamaMessagesStream([localAiDiscussionRuleMessage(), ...manualMessages, context, ...recent], (partial) => {
       setLocalAiMessageText(messageDiv, 'assistant', displayLocalAiResponse(partial) || '...');
     });
     loading.remove();
-    localAiChat.messages.push({ role: 'assistant', content: text });
+    localAiChat.discussionMessages.push({ role: 'assistant', content: text });
     setLocalAiMessageText(messageDiv, 'assistant', displayLocalAiResponse(text) || '本机 AI 没有返回内容。');
-    handleLocalAiBanSignal(text);
-
-    // 检查 AI 回复中的题目编辑命令
-    executeAiEditsFromResponse(String(q.id), text);
-    // 检查 AI 是否翻案（申诉成功）
-    checkAppealJudgementChange(text);
   } catch (err) {
     loading.remove();
     const hasImages = localAiChat.imageUrls.length > 0;
@@ -493,27 +496,38 @@ async function askLocalAiFollowup() {
   }
 }
 
+let activeAiJudgeRequest = null;
+
+function resetAiJudgeForQuestion() {
+  activeAiJudgeRequest = null;
+  const button = $('localAiJudgeBtn');
+  if (!button) return;
+  button.disabled = false;
+  button.classList.toggle('hidden', !state.current || isChoiceType(state.current.type));
+  button.style.display = '';
+}
+
 async function judgeCurrentTextAnswerWithAi() {
   const q = state.current;
-  const panel = $('localAiPanel');
-  const output = $('localAiOutput');
   const judgeBtn = $('localAiJudgeBtn');
-  if (!q || !panel || !output || !judgeBtn) return;
+  const status = $('localAiJudgeStatus');
+  if (!q || !judgeBtn || !status || state.checked || activeAiJudgeRequest) return;
   if (isChoiceType(q.type)) {
-    alert('AI 判题只用于填空题和简答题。');
+    status.textContent = 'AI 判题只用于填空题和简答题。';
     return;
   }
   const userAnswer = typeof currentTextAnswer === 'function' ? currentTextAnswer() : '';
   if (!userAnswer) {
-    alert('请先输入作答内容，再使用 AI 判题。');
+    status.textContent = '请先填写作答内容。';
     return;
   }
 
-  ensureLocalAiChatForCurrentQuestion();
-  syncLocalAiThinkButton();
-  panel.classList.remove('hidden');
-  if (output.querySelector('.local-ai-hint')) output.innerHTML = '';
-
+  const request = { question: q, index: state.currentIndex };
+  activeAiJudgeRequest = request;
+  const isCurrentRequest = () => activeAiJudgeRequest === request
+    && state.current === q && state.currentIndex === request.index && !state.checked;
+  status.textContent = 'AI 正在判题…';
+  judgeBtn.disabled = true;
   const prompt = [
     '请进行 AI 辅助判题。判题时必须保持你本地模型已有的人格、口吻和角色关系，不要切换成普通机器裁判。',
     `题型：${renderTypeName(q.type)}`,
@@ -529,37 +543,37 @@ async function judgeCurrentTextAnswerWithAi() {
     '- 回复最后必须单独追加一个程序标记，格式只能是：[[AI_JUDGE:正确]]、[[AI_JUDGE:部分正确]] 或 [[AI_JUDGE:错误]]。这个标记不会展示给用户。'
   ].join('\n');
 
-  appendLocalAiMessage('user', `AI 判题：\n${userAnswer}`);
-  localAiChat.messages.push({ role: 'user', content: prompt });
-
-  const loading = document.createElement('div');
-  loading.className = 'local-ai-loading';
-  loading.textContent = 'AI 正在判题...';
-  output.appendChild(loading);
-  judgeBtn.disabled = true;
-
   try {
     const images = await ensureLocalAiImagesForCurrentQuestion();
-    if (images.length) loading.textContent = `AI 正在结合 ${images.length} 张题图判题...`;
-    const context = { ...localAiChat.messages[0] };
+    if (!isCurrentRequest()) return;
+    if (images.length) status.textContent = `AI 正在结合 ${images.length} 张题图判题…`;
+    const context = {
+      role: 'user',
+      content: `仅用于判定本次填空或简答，不要把此次作答放入答疑对话。\n${buildLocalAiQuestionContext(q)}`
+    };
     if (images.length) context.images = images;
-    const recent = localAiChat.messages.slice(1).slice(-7);
-    const messageDiv = document.createElement('div');
-    messageDiv.className = 'local-ai-message assistant';
-    output.appendChild(messageDiv);
-    const text = await askLocalOllamaMessagesStream([localAiSiteRuleMessage(), context, ...recent], (partial) => {
-      setLocalAiMessageText(messageDiv, 'assistant', displayLocalAiResponse(partial) || '...');
-    });
-    loading.remove();
-    localAiChat.messages.push({ role: 'assistant', content: text });
-    setLocalAiMessageText(messageDiv, 'assistant', displayLocalAiResponse(text) || '本机 AI 没有返回内容。');
-    handleLocalAiBanSignal(text);
-    applyAiTextJudgement(q, userAnswer, text);
+    const text = await askLocalOllamaMessagesStream([localAiSiteRuleMessage(), context, { role: 'user', content: prompt }], () => {});
+    if (!isCurrentRequest()) return;
+    if (currentTextAnswer() !== userAnswer) {
+      status.textContent = '作答已修改，请重新点击 AI 判题。';
+      return;
+    }
+    const verdict = parseAiJudgement(text);
+    if (verdict) {
+      applyAiTextJudgement(q, userAnswer, text);
+      status.textContent = '判题完成。';
+    } else {
+      $('answerBox')?.classList.remove('hidden');
+      $('answerBox').innerHTML = `AI 没有返回可识别的判题结果。<br>${renderMarkdown(displayLocalAiResponse(text) || '请稍后重试。')}`;
+      status.textContent = '未能完成判题，请检查回答后重试。';
+    }
   } catch (err) {
-    loading.remove();
-    appendLocalAiMessage('assistant', `AI 判题失败：${err.message || String(err)}`);
+    if (isCurrentRequest()) status.textContent = `AI 判题失败：${err.message || String(err)}`;
   } finally {
-    judgeBtn.disabled = false;
+    if (activeAiJudgeRequest === request) {
+      activeAiJudgeRequest = null;
+      judgeBtn.disabled = false;
+    }
   }
 }
 
@@ -711,18 +725,12 @@ async function askHomeLocalAi() {
     const messageDiv = document.createElement('div');
     messageDiv.className = 'local-ai-message assistant';
     output.appendChild(messageDiv);
-    const text = await askLocalOllamaMessagesStream([localAiSiteRuleMessage(), ...manualMessages, ...recent], (partial) => {
+    const text = await askLocalOllamaMessagesStream([localAiDiscussionRuleMessage(), ...manualMessages, ...recent], (partial) => {
       setLocalAiMessageText(messageDiv, 'assistant', displayLocalAiResponse(partial) || '...');
     });
     loading.remove();
     localAiHomeChat.messages.push({ role: 'assistant', content: text });
     setLocalAiMessageText(messageDiv, 'assistant', displayLocalAiResponse(text) || '本机 AI 没有返回内容。');
-    handleLocalAiBanSignal(text);
-    // 检查 AI 回复中的题目编辑命令（首页无当前题目时提示用户）
-    const editApplied = executeAiEditsFromResponse('', text);
-    if (parseAiEditCommands(text).length > 0 && editApplied === 0) {
-      appendLocalAiMessageTo(output, 'assistant', '检测到编辑命令，但首页无法定位当前题目。请打开对应题目后在刷题页使用 AI 编辑。');
-    }
   } catch (err) {
     loading.remove();
     appendLocalAiMessageTo(output, 'assistant', `连接本机 Ollama 失败：${err.message || String(err)}`);
@@ -903,10 +911,10 @@ function checkAppealJudgementChange(text) {
 
 function openAiSettingsDialog() {
   document.getElementById('aiSettingsOverlay')?.remove();
-  const currentEndpoint = localStorage.getItem(PUBLIC_AI_ENDPOINT_STORAGE) || '';
-  const currentToken = localStorage.getItem(PUBLIC_AI_TOKEN_STORAGE) || '';
-  const currentModel = localStorage.getItem(PUBLIC_AI_MODEL_STORAGE) || LOCAL_AI_DEFAULT_MODEL;
-  const isPublic = !!currentEndpoint;
+  const currentEndpoint = PUBLIC_AI_ENDPOINT;
+  const currentToken = PUBLIC_AI_TOKEN;
+  const currentModel = LOCAL_AI_MODEL;
+  const isPublic = isPublicAiMode();
 
   const overlay = document.createElement('div');
   overlay.id = 'aiSettingsOverlay';
@@ -915,7 +923,7 @@ function openAiSettingsDialog() {
     <div class="auth-card" style="max-width:520px;">
       <h1>AI 设置</h1>
       <p class="history-records-hint">
-        当前模式：<b>${isPublic ? '公网 API' : '本机 Ollama'}</b>
+        当前模式：<b>${isPublic ? 'DeepSeek API 代理' : '本机 Ollama'}</b>
         当前模型：<b>${escapeHtml(currentModel)}</b>
       </p>
       <div id="aiTunnelStatus" class="ai-tunnel-status" style="display:none;margin:8px 0;padding:8px 12px;background:#e8f5e9;border-radius:6px;font-size:0.9em;">
@@ -923,8 +931,8 @@ function openAiSettingsDialog() {
         分享地址：<code id="aiTunnelUrl" style="word-break:break-all;"></code>
       </div>
       <div style="margin:14px 0;">
-        <label style="display:block;margin-bottom:4px;font-weight:600;">API 地址 <span style="font-weight:400;color:#888;">（留空 = 使用本机 Ollama）</span></label>
-        <input id="aiSettingsEndpoint" type="text" class="admin-form-input" value="${escapeHtml(currentEndpoint)}" placeholder="https://你的域名/api/chat" style="width:100%;box-sizing:border-box;">
+        <label style="display:block;margin-bottom:4px;font-weight:600;">API 地址 <span style="font-weight:400;color:#888;">（留空恢复网站默认代理）</span></label>
+        <input id="aiSettingsEndpoint" type="text" class="admin-form-input" value="${escapeHtml(currentEndpoint)}" placeholder="网站默认 DeepSeek 代理" style="width:100%;box-sizing:border-box;">
       </div>
       <div style="margin:14px 0;">
         <label style="display:block;margin-bottom:4px;font-weight:600;">API Token / Key</label>
@@ -977,7 +985,7 @@ function openAiSettingsDialog() {
 
   overlay.querySelector('#aiSettingsTest')?.addEventListener('click', async () => {
     const rawEp = overlay.querySelector('#aiSettingsEndpoint')?.value?.trim() || '';
-    const ep = (typeof normalizeAiEndpoint === 'function' ? normalizeAiEndpoint(rawEp) : rawEp) || LOCAL_AI_ENDPOINT;
+    const ep = (typeof normalizeAiEndpoint === 'function' ? normalizeAiEndpoint(rawEp) : rawEp) || PUBLIC_AI_DEFAULT_ENDPOINT;
     const tk = overlay.querySelector('#aiSettingsToken')?.value?.trim() || '';
     const md = overlay.querySelector('#aiSettingsModel')?.value?.trim() || LOCAL_AI_DEFAULT_MODEL;
     const status = overlay.querySelector('#aiSettingsStatus');
@@ -986,6 +994,7 @@ function openAiSettingsDialog() {
     if (btn) btn.disabled = true;
     try {
       const headers = { 'Content-Type': 'application/json' };
+      if (ep.startsWith(`${SUPABASE_URL}/functions/`)) headers.apikey = SUPABASE_KEY;
       if (tk) headers.Authorization = `Bearer ${tk}`;
       const isPublic = isPublicAiMode();
       const testBody = isPublic

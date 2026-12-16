@@ -235,6 +235,7 @@ The public anon key is shipped in `config.js` (client-only app), so RLS is the r
 - The admin-password row and all other reserved rows are hidden from direct Data API access.
 - History DELETE is allowed only when both the request header and row `sync_key` match. Progress uses tombstones rather than DELETE.
 - Shared question notes/comments intentionally remain collaboratively writable under the one fixed shared namespace; this preserves the current product behavior.
+- Before deploying the in-site feedback UI, apply `supabase/migrations/20261214073827_site_feedback.sql` in the same project's SQL Editor after `supabase_security_hardening.sql`. Feedback is stored in a private schema. The inbox uses the existing admin password, which must differ from the public default.
 - All `study_progress.updated_at` and `question_notes.updated_at` values are overwritten by a server-time trigger.
 
 
