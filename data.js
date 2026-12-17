@@ -90,6 +90,7 @@ function normalizeQuestion(raw = {}, fallback = {}) {
     reference,
     id,
     lockOptions: Boolean(raw.lockOptions || fallback.lockOptions),
+    ...(type === 'fill' && (raw.exactFill ?? fallback.exactFill) ? { exactFill: true } : {}),
     paperId: String(raw.paperId ?? fallback.paperId ?? ''),
     materialId: String(raw.materialId ?? fallback.materialId ?? ''),
     ...(raw.material || fallback.material ? { material: raw.material || fallback.material } : {}),
@@ -158,6 +159,7 @@ function answerText(q) {
   if (!isChoiceType(q.type)) {
     // 多空填空（答案多行）：展示成「第1空：A / B　第2空：C」。
     if (q.type === 'fill') {
+      if (q.exactFill && q.reference) return q.reference;
       const blanks = parseFillAnswer(q.answer || q.reference || '');
       if (blanks.length >= 2) {
         return blanks.map((opts, i) => `第${i + 1}空：${opts.join(' / ')}`).join('　');

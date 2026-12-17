@@ -1,7 +1,8 @@
-const CACHE_NAME = 'quiz-v40';
+const CACHE_NAME = 'quiz-v42';
 const SHELL_ASSETS = [
   '.','index.html','practice.html','style.css','manifest.json','3.png',
   'questions_linux_review.js?v=1',
+  'questions_python_2024.js?v=2',
   'questions_computer_org_choice.js','questions_computer_org_fill.js','questions.js','questions_xi_jinping.js','questions_professional_english.js','cet6-data.js','cet6-transcripts.js','cet6.js','config.js','utils.js','data.js','sync.js','state.js','ui.js','topic-manager.js','local-ai.js','manual.js','app.js',
 ];
 self.addEventListener('install', (e) => {

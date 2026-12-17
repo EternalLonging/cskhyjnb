@@ -1255,10 +1255,11 @@ function isTextAnswerCorrect(q, text) {
     if (!blanks.length) return false;
     // 用户作答也按行拆分，逐空比对：每个空都答对才算对。
     const userBlanks = String(text || '').replace(/\r\n/g, '\n').split('\n');
+    const normalizeAnswer = q.exactFill ? value => value.trim() : normalizeFreeText;
     return blanks.every((accepted, i) => {
-      const user = normalizeFreeText(userBlanks[i] || '');
+      const user = normalizeAnswer(userBlanks[i] || '');
       if (!user) return false;
-      return accepted.some(ans => user === normalizeFreeText(ans));
+      return accepted.some(ans => user === normalizeAnswer(ans));
     });
   }
   // 简答题（或无类型）：整段匹配任意一种可接受写法。
@@ -2650,6 +2651,7 @@ function simplifyQuestionForExport(q) {
     source_stem: normalized.source_stem,
     custom: Boolean(normalized.custom),
     lockOptions: normalized.lockOptions,
+    ...(normalized.exactFill ? { exactFill: true } : {}),
     paperId: normalized.paperId,
     materialId: normalized.materialId,
     material: questionMaterial(normalized),
