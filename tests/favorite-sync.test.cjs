@@ -67,6 +67,8 @@ function createDevice(cloud, initial = {}, values = new Map(Object.entries(initi
     document: { querySelectorAll: () => [] },
     renderSyncBadge() {}, isPracticePage: () => false, isHomePage: () => true,
     refreshCourseBooks() {}, loadProgress: () => null,
+    defaultSettings: () => ({ count: 30, topics: [], favoriteCourses: [] }),
+    readSettings: () => ({ count: 30, topics: [], favoriteCourses: [] }),
     encodeBase64Utf8: value => Buffer.from(value).toString('base64'),
   });
   for (const file of ['config.js', 'sync.js', 'state.js']) {

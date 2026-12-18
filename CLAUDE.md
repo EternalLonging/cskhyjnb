@@ -223,7 +223,7 @@ The home page has two start-area buttons: **「开始刷题」** (`#restartHomeB
 ## Progress & Settings Sync (Supabase)
 
 - **Progress** (`quiz_progress_v4`): Saved locally, synced to cloud on a 3-5s debounce. PostgreSQL assigns `updated_at`; client clocks are never used for cloud ordering. Clearing progress writes a `progress:__deleted__` tombstone through a serialized write queue so an older row cannot reappear.
-- **Settings** (`quiz_settings_v2`): **Not synced to cloud**. Each device keeps its own topic selection.
+- **Settings** (`quiz_settings_v2`): Cloud mode stores each homepage preference in a `study_progress` row keyed `settings:<field>`. Per-sync-code snapshots and durable pending writes live in `quiz_settings_sync_v1:<encoded code>`. Existing cloud values win during legacy migration, pending local edits win during reads, and each field uses its latest server-accepted write. Topic selection, favorite courses, quiz options, and CET-6 selection sync independently of historical round settings. Apply `supabase/migrations/20261218071319_homepage_settings.sql` before releasing this feature. Question favorites and settings refresh every 10 seconds while visible and on pageshow, online, and visibility changes.
 - **Wrong IDs** (`quiz_wrong_ids_v1`): Synced across devices via meta sync.
 
 ## Supabase RLS (security)

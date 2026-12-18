@@ -363,6 +363,7 @@ using (
     and (
       deck_key in ('__meta_v1__', '__ai_ban_v1__')
       or deck_key like 'favorite:%'
+      or deck_key like 'settings:%'
       or deck_key like 'progress:%'
       or deck_key like 'history:%'
     )
@@ -382,6 +383,7 @@ with check (
   and (
     deck_key in ('__meta_v1__', '__ai_ban_v1__')
     or deck_key like 'favorite:%'
+    or deck_key like 'settings:%'
     or deck_key like 'progress:%'
     or deck_key like 'history:%'
   )
@@ -397,6 +399,7 @@ using (
   and (
     deck_key in ('__meta_v1__', '__ai_ban_v1__')
     or deck_key like 'favorite:%'
+    or deck_key like 'settings:%'
     or deck_key like 'progress:%'
     or deck_key like 'history:%'
   )
@@ -407,6 +410,7 @@ with check (
   and (
     deck_key in ('__meta_v1__', '__ai_ban_v1__')
     or deck_key like 'favorite:%'
+    or deck_key like 'settings:%'
     or deck_key like 'progress:%'
     or deck_key like 'history:%'
   )

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quiz-v47';
+const CACHE_NAME = 'quiz-v48';
 const SHELL_ASSETS = [
   '.','index.html','practice.html','style.css','manifest.json','3.png',
   'questions_linux_review.js?v=1',

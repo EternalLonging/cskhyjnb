@@ -305,7 +305,7 @@ function defaultSettings() {
     mode: 'practice', type: 'all', order: 'random',
     singleFirst: false, shuffleOptions: true, autoSubmit: false, autoNextCorrect: true,
     count: 30, useTypeCounts: false, singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0,
-    topics: allTopicKeys(), favoriteCourses: [],
+    topics: allTopicKeys(), favoriteCourses: [], cet6Selection: null,
   };
 }
 

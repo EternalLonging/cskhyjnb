@@ -307,7 +307,10 @@ test('pagehide and beforeunload share one unload attempt until pageshow', () => 
   const end = appSource.indexOf('const page =', start);
   assert.ok(start >= 0 && end > start, 'page exit section not found');
   const context = vm.createContext({
-    window: { addEventListener: (name, callback) => { listeners[name] = callback; } },
+    window: {
+      addEventListener: (name, callback) => { listeners[name] = callback; },
+      setInterval() {},
+    },
     document: {
       body: { dataset: { page: 'practice' } },
       addEventListener: (name, callback) => { listeners[name] = callback; },
@@ -319,7 +322,7 @@ test('pagehide and beforeunload share one unload attempt until pageshow', () => 
     },
     flushProgressToCloud: () => { progressFlushes += 1; },
     flushMetaToCloud: () => { metaFlushes += 1; },
-    loadFavoritesFromCloud: () => {},
+    refreshPersonalPreferences: () => {},
   });
   vm.runInContext(appSource.slice(start, end), context, { filename: 'app-page-exit.js' });
 

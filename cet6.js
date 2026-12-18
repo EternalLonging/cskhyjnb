@@ -143,6 +143,15 @@ async function launchCet6Paper(paperId, section = 'all') {
   window.location.href = 'practice.html';
 }
 
+function refreshCet6HomeSelection() {
+  const selection = readSettings().cet6Selection;
+  const box = $('cet6Entry');
+  if (!box || !selection || !$('cet6Paper')) return;
+  if ($('cet6Paper').value === selection.paperId && $('cet6Section').value === selection.section) return;
+  delete box.dataset.ready;
+  initCet6Home();
+}
+
 function initCet6Home() {
   const box = $('cet6Entry');
   if (!box || box.dataset.ready) return;
@@ -159,7 +168,7 @@ function initCet6Home() {
   const paperSelect = $('cet6Paper');
   const sectionSelect = $('cet6Section');
   try {
-    const saved = JSON.parse(localStorage.getItem(cet6SelectionKey) || 'null');
+    const saved = readSettings().cet6Selection || JSON.parse(localStorage.getItem(cet6SelectionKey) || 'null');
     if (papers.some(p => p.id === saved?.paperId)) {
       paperSelect.value = saved.paperId;
       if (['all', 'listening', 'reading'].includes(saved.section)) sectionSelect.value = saved.section;
@@ -168,9 +177,11 @@ function initCet6Home() {
   let previousHasAudio = Boolean(papers.find(p => p.id === paperSelect.value).audio);
   const saveSelection = () => {
     try {
-      localStorage.setItem(cet6SelectionKey, JSON.stringify({
+      const selection = {
         paperId: paperSelect.value, section: sectionSelect.value,
-      }));
+      };
+      localStorage.setItem(cet6SelectionKey, JSON.stringify(selection));
+      saveSettings({ ...readSettings(), cet6Selection: selection });
     } catch (_) {}
   };
   const update = () => {

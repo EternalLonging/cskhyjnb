@@ -252,12 +252,15 @@ window.addEventListener('pagehide', handlePageHide);
 window.addEventListener('beforeunload', handlePageHide);
 window.addEventListener('pageshow', () => {
   pageExitHandled = false;
-  loadFavoritesFromCloud();
+  refreshPersonalPreferences();
 });
-window.addEventListener('online', () => loadFavoritesFromCloud());
+window.addEventListener('online', () => refreshPersonalPreferences());
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') loadFavoritesFromCloud();
+  if (document.visibilityState === 'visible') refreshPersonalPreferences();
 });
+window.setInterval(() => {
+  if (document.visibilityState === 'visible') refreshPersonalPreferences();
+}, 10000);
 
 const page = document.body.dataset.page;
 if (page === 'home') setupPasswordGate(bindHome);

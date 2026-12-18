@@ -752,6 +752,7 @@ function collectHomeSettings() {
     else topics.delete(check.value);
   });
   return {
+    ...saved,
     favoriteCourses: saved.favoriteCourses,
     mode: $('modeSelect').value,
     type: $('typeSelect').value,
@@ -1959,7 +1960,7 @@ function renameTopicEverywhere(oldName, newName) {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
     if (saved && Array.isArray(saved.topics)) {
       saved.topics = saved.topics.map(t => t === oldTopic ? newTopic : t);
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(saved));
+      saveSettings(saved);
     }
   } catch (err) {}
   return { oldTopic, newTopic, changedCount };

@@ -191,6 +191,7 @@ const syncState = {
   accessMode: '',
   status: '本地模式',
   favoriteSyncError: '',
+  settingsSyncError: '',
 };
 
 const noteFetchState = {
@@ -651,7 +652,7 @@ function renderSyncBadge() {
   }
   const isSingle = isStandaloneMode();
   const keyText = isSingle ? '单机模式' : (syncState.key ? `同步码：${escapeHtml(syncState.key)}` : '未设置同步码');
-  const statusText = isSingle ? '不发题解/评论' : escapeHtml(syncState.favoriteSyncError || syncState.status || '本地模式');
+  const statusText = isSingle ? '不发题解/评论' : escapeHtml(syncState.favoriteSyncError || syncState.settingsSyncError || syncState.status || '本地模式');
   badge.innerHTML = `
     <span>${keyText}</span>
     <b>${statusText}</b>
@@ -927,6 +928,8 @@ async function initSync(key) {
   syncState.favoriteSyncError = '';
   initializeFavoriteSync();
   loadFavoritesFromCloud();
+  initializeSettingsSync();
+  loadSettingsFromCloud();
   syncState.status = '正在同步...';
   renderSyncBadge();
   try {
@@ -985,6 +988,7 @@ function loadUserMetaInBackground() {
 // ——— 题目收藏同步：每题一行，取消收藏保留 false，避免旧设备重新带回收藏。———
 
 let favoriteCloudQueue = Promise.resolve();
+let favoriteCloudRead = null;
 
 function readFavoriteSyncState(key) {
   const raw = localStorage.getItem(FAVORITES_SYNC_STORAGE + encodeURIComponent(key));
@@ -1086,7 +1090,8 @@ function loadFavoritesFromCloud() {
   if (!syncState.enabled || !syncState.client || !syncState.key) return Promise.resolve(false);
   const key = syncState.key;
   const client = syncState.client;
-  return enqueueFavoriteCloudOperation(key, async () => {
+  if (favoriteCloudRead?.key === key) return favoriteCloudRead.promise;
+  const promise = enqueueFavoriteCloudOperation(key, async () => {
     const remote = new Map();
     const pageSize = 500;
     let offset = 0;
@@ -1127,6 +1132,11 @@ function loadFavoritesFromCloud() {
     }
     return true;
   });
+  favoriteCloudRead = { key, promise };
+  promise.finally(() => {
+    if (favoriteCloudRead?.promise === promise) favoriteCloudRead = null;
+  });
+  return promise;
 }
 
 async function loadMetaFromCloud() {
@@ -1432,7 +1442,134 @@ function saveQuestionNoteToCloud(id, note) {
   });
 }
 
-// ——— 设置云端同步 ———
+// ——— 首页配置同步：每项配置独立保存，离线操作按同步码排队。———
+
+let settingsCloudQueue = Promise.resolve();
+let settingsCloudRead = null;
+
+function readSettingsSyncState(key) {
+  const raw = localStorage.getItem(SETTINGS_SYNC_STORAGE + encodeURIComponent(key));
+  return raw ? JSON.parse(raw) : { values: {}, pending: {}, legacyValues: {} };
+}
+
+function writeSettingsSyncState(key, record) {
+  localStorage.setItem(SETTINGS_SYNC_STORAGE + encodeURIComponent(key), JSON.stringify(record));
+}
+
+function initializeSettingsSync() {
+  const key = syncState.key;
+  let record = readSettingsSyncState(key);
+  if (!localStorage.getItem(SETTINGS_SYNC_STORAGE + encodeURIComponent(key))) {
+    const migrate = !localStorage.getItem(SETTINGS_MIGRATED_KEY);
+    const values = migrate ? readSettings() : defaultSettings();
+    if (migrate && !values.cet6Selection) {
+      try { values.cet6Selection = JSON.parse(localStorage.getItem('quiz_cet6_selection_v1') || 'null'); } catch (_) {}
+    }
+    const hasLegacySettings = localStorage.getItem(SETTINGS_KEY) || values.cet6Selection;
+    record = { values, pending: {}, legacyValues: migrate && hasLegacySettings ? values : {} };
+    writeSettingsSyncState(key, record);
+    localStorage.setItem(SETTINGS_MIGRATED_KEY, '1');
+  }
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(record.values));
+  localStorage.setItem('quiz_cet6_selection_v1', JSON.stringify(record.values.cet6Selection || null));
+  syncState.settingsSyncError = '';
+}
+
+function enqueueSettingsCloudOperation(key, operation) {
+  const result = settingsCloudQueue.then(operation).catch(error => {
+    console.warn('首页配置同步失败，已保存在本机：', error);
+    if (syncState.enabled && syncState.key === key) {
+      syncState.settingsSyncError = '首页配置同步失败，已保存在本机';
+      renderSyncBadge();
+    }
+    return false;
+  });
+  settingsCloudQueue = result;
+  return result;
+}
+
+async function uploadPendingSettings(key, client) {
+  const pending = Object.entries(readSettingsSyncState(key).pending);
+  if (!pending.length) return true;
+  const rows = pending.map(([field, change]) => ({
+    sync_key: key,
+    deck_key: SETTINGS_DECK_PREFIX + field,
+    state: { value: change.value },
+  }));
+  const { error } = await client.from('study_progress').upsert(rows);
+  if (error) throw error;
+  const current = readSettingsSyncState(key);
+  for (const [field, change] of pending) {
+    if (current.pending[field]?.token === change.token) delete current.pending[field];
+  }
+  writeSettingsSyncState(key, current);
+  if (syncState.enabled && syncState.key === key) {
+    syncState.settingsSyncError = '';
+    syncState.status = '首页配置已同步';
+    renderSyncBadge();
+  }
+  return true;
+}
+
+function flushSettingsToCloud() {
+  if (!syncState.enabled || !syncState.client || !syncState.key) return Promise.resolve(false);
+  const key = syncState.key;
+  const client = syncState.client;
+  return enqueueSettingsCloudOperation(key, () => uploadPendingSettings(key, client));
+}
+
+function loadSettingsFromCloud() {
+  if (!syncState.enabled || !syncState.client || !syncState.key) return Promise.resolve(false);
+  const key = syncState.key;
+  const client = syncState.client;
+  if (settingsCloudRead?.key === key) return settingsCloudRead.promise;
+  const promise = enqueueSettingsCloudOperation(key, async () => {
+    const { data, error } = await client.from('study_progress')
+      .select('deck_key,state')
+      .eq('sync_key', key)
+      .like('deck_key', `${SETTINGS_DECK_PREFIX}%`);
+    if (error) throw error;
+    const allowed = new Set(Object.keys(defaultSettings()));
+    const remote = Object.fromEntries((data || [])
+      .map(row => [row.deck_key.slice(SETTINGS_DECK_PREFIX.length), row.state?.value])
+      .filter(([field, value]) => allowed.has(field) && value !== undefined));
+    const record = readSettingsSyncState(key);
+    for (const [field, value] of Object.entries(record.legacyValues)) {
+      if (!Object.hasOwn(remote, field) && !record.pending[field]) {
+        record.pending[field] = { value, token: `${Date.now()}-${Math.random()}` };
+      }
+    }
+    record.legacyValues = {};
+    record.values = { ...record.values, ...remote };
+    for (const [field, change] of Object.entries(record.pending)) record.values[field] = change.value;
+    writeSettingsSyncState(key, record);
+    if (syncState.enabled && syncState.key === key) {
+      const serialized = JSON.stringify(record.values);
+      const changed = localStorage.getItem(SETTINGS_KEY) !== serialized;
+      localStorage.setItem(SETTINGS_KEY, serialized);
+      localStorage.setItem('quiz_cet6_selection_v1', JSON.stringify(record.values.cet6Selection || null));
+      if (changed) {
+        refreshHomeAfterCloudUpdate();
+        if (isHomePage()) refreshCet6HomeSelection();
+      }
+    }
+    await uploadPendingSettings(key, client);
+    if (syncState.enabled && syncState.key === key) {
+      syncState.settingsSyncError = '';
+      renderSyncBadge();
+    }
+    return true;
+  });
+  settingsCloudRead = { key, promise };
+  promise.finally(() => {
+    if (settingsCloudRead?.promise === promise) settingsCloudRead = null;
+  });
+  return promise;
+}
+
+function refreshPersonalPreferences() {
+  return Promise.all([loadFavoritesFromCloud(), loadSettingsFromCloud()]);
+}
 
 function scheduleMetaToCloud() {
   if (!syncState.enabled) return;
@@ -1453,8 +1590,17 @@ function flushMetaToCloud() {
 
 function saveSettings(settings) {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  setLocalMetaUpdatedAt(Date.now());
-  scheduleMetaToCloud();
+  if (!syncState.enabled || !syncState.key) return;
+  const key = syncState.key;
+  const record = readSettingsSyncState(key);
+  for (const [field, value] of Object.entries(settings)) {
+    if (JSON.stringify(record.values[field]) === JSON.stringify(value)) continue;
+    record.pending[field] = { value, token: `${Date.now()}-${Math.random()}` };
+    delete record.legacyValues[field];
+  }
+  record.values = settings;
+  writeSettingsSyncState(key, record);
+  flushSettingsToCloud();
 }
 
 // ——— 全站题目统计（所有用户答题总次数和正确率）———
