@@ -292,7 +292,7 @@ function defaultSettings() {
     mode: 'practice', type: 'all', order: 'random',
     singleFirst: false, shuffleOptions: true, autoSubmit: false, autoNextCorrect: true,
     count: 30, useTypeCounts: false, singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0,
-    topics: allTopicKeys(),
+    topics: allTopicKeys(), favoriteCourses: [],
   };
 }
 
@@ -310,6 +310,10 @@ function readSettings() {
       merged.topics = allKeys.filter(key => selected.has(key) || selected.has(key.split('|||')[1]));
       if (!merged.topics.length) merged.topics = allKeys;
     }
+    const availableCourses = new Set(buildTopicHierarchy().map(([course]) => course));
+    merged.favoriteCourses = [...new Set(Array.isArray(merged.favoriteCourses)
+      ? merged.favoriteCourses.filter(course => availableCourses.has(course))
+      : [])];
     merged.count = Math.max(1, Number(merged.count || 30));
     ['singleCount','multipleCount','fillCount','shortCount'].forEach(k => merged[k] = Math.max(0, Number(merged[k] || 0)));
     merged.singleFirst = Boolean(merged.singleFirst);

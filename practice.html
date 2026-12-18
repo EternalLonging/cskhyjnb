@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="3.png" />
   <link rel="icon" type="image/png" href="3.png" />
 
-  <link rel="stylesheet" href="style.css?v=29" />
+  <link rel="stylesheet" href="style.css?v=31" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
 </head>
 <body data-page="practice">
@@ -25,7 +25,7 @@
         <h1>开始刷题</h1>
         <p id="practiceSub">正在加载题目...</p>
       </div>
-      <div class="topbar-actions"><button id="manageQuestionsBtn" class="ghost small-btn" type="button">题库管理</button><button id="localAiBtn" class="ghost small-btn" type="button">AI 答疑</button><button id="restartBtn" class="ghost small-btn" type="button">重开本轮</button></div>
+      <div class="topbar-actions"><button id="manageQuestionsBtn" class="ghost small-btn" type="button">题库管理</button><button id="localAiBtn" class="ghost small-btn" type="button" aria-controls="localAiPanel" aria-expanded="false">AI 答疑</button><button id="restartBtn" class="ghost small-btn" type="button">重开本轮</button></div>
     </header>
 
     <main class="panel quiz-panel single-page-quiz">
@@ -115,25 +115,24 @@
         </div>
       </section>
 
-        <section id="localAiPanel" class="local-ai-panel hidden" aria-label="AI 答疑">
-          <div class="local-ai-panel-head">
-            <div>
-              <h2>AI 答疑</h2>
-              <p>讲解题目和知识点；答疑不会改变本题判题结果。</p>
-            </div>
-            <div class="local-ai-panel-actions">
-              <button id="localAiSettingsBtn" class="ghost small-btn" type="button" title="AI 设置">?</button>
-              <button id="localAiThinkBtn" class="ghost small-btn" type="button">深度思考：关</button>
-              <button id="localAiClearBtn" class="ghost small-btn" type="button">清空上下文</button>
-            </div>
-          </div>
-          <div id="localAiOutput" class="local-ai-output markdown-body"></div>
-          <div class="local-ai-chat">
-            <textarea id="localAiQuestionInput" rows="2" placeholder="针对题目或知识点提问，例如：为什么 B 不对？"></textarea>
-            <button id="localAiAskBtn" class="ghost" type="button">发送</button>
-          </div>
-        </section>
-    </main>
+    </main>
+
+    <section id="localAiPanel" class="local-ai-panel practice-ai-panel hidden" aria-labelledby="localAiPanelTitle">
+      <div class="local-ai-panel-head">
+        <h2 id="localAiPanelTitle">AI 答疑</h2>
+        <button id="localAiCloseBtn" class="ghost small-btn" type="button">收起答疑</button>
+        <div class="local-ai-panel-actions">
+          <button id="localAiSettingsBtn" class="ghost small-btn" type="button">AI 设置</button>
+          <button id="localAiThinkBtn" class="ghost small-btn" type="button">深度思考：关</button>
+          <button id="localAiClearBtn" class="ghost small-btn" type="button">清空上下文</button>
+        </div>
+      </div>
+      <div id="localAiOutput" class="local-ai-output markdown-body" aria-label="答疑记录" tabindex="0"></div>
+      <div class="local-ai-chat">
+        <textarea id="localAiQuestionInput" rows="2" aria-label="输入要问的问题" placeholder="例如：为什么 B 不对？"></textarea>
+        <button id="localAiAskBtn" class="ghost small-btn" type="button">发送</button>
+      </div>
+    </section>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
@@ -150,16 +149,15 @@
   <script src="cet6-transcripts.js?v=3"></script>
   <script src="config.js?v=62"></script>  <script src="utils.js?v=61"></script>
   <script src="manual.js?v=65"></script>
-  <script src="data.js?v=66"></script>
-  <script src="sync.js?v=63"></script>
+  <script src="data.js?v=67"></script>  <script src="sync.js?v=63"></script>
   <script src="state.js?v=63"></script>
-  <script src="ui.js?v=74"></script>  <script src="local-ai.js?v=62"></script>  <script src="cet6.js?v=22"></script>
-  <script src="app.js?v=65"></script>
+  <script src="ui.js?v=76"></script>  <script src="local-ai.js?v=65"></script>  <script src="cet6.js?v=22"></script>
+  <script src="app.js?v=66"></script>
 
   <!-- PWA: register service worker -->
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('sw.js?v=42');
+      navigator.serviceWorker.register('sw.js?v=46');
     }
   </script>
 </body>

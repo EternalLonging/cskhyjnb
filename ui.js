@@ -526,7 +526,16 @@ function initTopics() {
   if (!topicList) return;
   const tags = readCourseTags();
   const keyword = String($('topicSearchInput')?.value || '').trim().toLowerCase();
-  const tree = buildTopicHierarchy();
+  const favoriteCourses = saved.favoriteCourses || [];
+  const favoriteOrder = new Map(favoriteCourses.map((course, index) => [course, index]));
+  const tree = buildTopicHierarchy().sort(([courseA], [courseB]) => {
+    const orderA = favoriteOrder.get(courseA);
+    const orderB = favoriteOrder.get(courseB);
+    if (orderA !== undefined || orderB !== undefined) {
+      return (orderA ?? Infinity) - (orderB ?? Infinity);
+    }
+    return 0;
+  });
   topicList.innerHTML = tree.map(([course, cInfo]) => {
     const courseTags = tags[course] || [];
     const courseSearch = `${course} ${courseTags.join(' ')}`.toLowerCase();
@@ -562,6 +571,11 @@ function initTopics() {
           <span>
             <b class="course-name-click">${escapeHtml(course)}</b>
             <small>${countSummaryText(cInfo)}</small>
+            <button type="button" class="topic-course-favorite" data-course="${escapeHtml(course)}"
+              aria-pressed="${favoriteCourses.includes(course)}"
+              aria-label="${favoriteCourses.includes(course) ? '取消置顶 ' : '置顶 '}${escapeHtml(course)}">
+              ${favoriteCourses.includes(course) ? '★ 已收藏' : '☆ 收藏专题'}
+            </button>
             <span class="course-book-actions">
               <button type="button" class="ghost course-book-button" data-book="wrong" data-course="${escapeHtml(course)}">错题本</button>
               <button type="button" class="ghost course-book-button" data-book="favorite" data-course="${escapeHtml(course)}">收藏夹</button>
@@ -595,10 +609,12 @@ function initTopics() {
       '</div>';
     });
   }
+  sortTopicCourseCards(topicList, favoriteCourses);
   document.querySelectorAll('.topic-course-summary').forEach(summary => {
     summary.addEventListener('click', event => {
       const groupEl = summary.closest('.topic-group');
       if (!groupEl) return;
+      if (event.target.closest('.topic-course-favorite')) return;
       if (event.target.closest('.topic-expand-only')) return; // 只有点“展开/收起”才展开
       event.preventDefault();
       const master = groupEl.querySelector('.groupCheck');
@@ -608,6 +624,27 @@ function initTopics() {
       topicChecksInGroup(groupEl.dataset.course).forEach(c => c.checked = master.checked);
       setGroupState(groupEl);
       saveSettings(collectHomeSettings());
+    });
+  });
+  topicList.querySelectorAll('.topic-course-favorite').forEach(button => {
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      event.preventDefault();
+      const course = button.dataset.course;
+      const settings = readSettings();
+      const favorites = settings.favoriteCourses || [];
+      const isFavorite = favorites.includes(course);
+      settings.favoriteCourses = isFavorite
+        ? favorites.filter(item => item !== course)
+        : [course, ...favorites];
+      saveSettings(settings);
+      topicList.querySelectorAll('.topic-course-favorite').forEach(control => {
+        const favorite = settings.favoriteCourses.includes(control.dataset.course);
+        control.setAttribute('aria-pressed', String(favorite));
+        control.setAttribute('aria-label', `${favorite ? '取消置顶 ' : '置顶 '}${control.dataset.course}`);
+        control.textContent = favorite ? '★ 已收藏' : '☆ 收藏专题';
+      });
+      sortTopicCourseCards(topicList, settings.favoriteCourses);
     });
   });
   topicList.querySelectorAll('.course-book-button').forEach(button => {
@@ -713,13 +750,15 @@ function initTopics() {
 }
 
 function collectHomeSettings() {
-  const topics = new Set(readSettings().topics);
+  const saved = readSettings();
+  const topics = new Set(saved.topics);
   // 搜索时只更新当前显示的小专题，保留被筛掉的选择。
   document.querySelectorAll('.topicCheck').forEach(check => {
     if (check.checked) topics.add(check.value);
     else topics.delete(check.value);
   });
   return {
+    favoriteCourses: saved.favoriteCourses,
     mode: $('modeSelect').value,
     type: $('typeSelect').value,
     order: $('orderSelect').value,
@@ -735,6 +774,18 @@ function collectHomeSettings() {
     shortCount: Math.max(0, Number($('shortCountInput')?.value || 0)),
     topics: [...topics],
   };
+}
+
+function sortTopicCourseCards(topicList, favoriteCourses) {
+  const order = new Map(favoriteCourses.map((course, index) => [course, index]));
+  const cards = [...topicList.querySelectorAll('.topic-course-card')];
+  cards.sort((a, b) => {
+    const aIndex = order.get(a.dataset.course);
+    const bIndex = order.get(b.dataset.course);
+    if (aIndex !== undefined || bIndex !== undefined) return (aIndex ?? Infinity) - (bIndex ?? Infinity);
+    return 0;
+  });
+  cards.forEach(card => topicList.appendChild(card));
 }
 
 const questionCountTypes = ['single', 'multiple', 'fill', 'short'];
@@ -973,6 +1024,7 @@ function startQuiz(settings, options = {}) {
   $('emptyState')?.classList.add('hidden');
   $('questionCard')?.classList.add('hidden');
   $('reviewList')?.classList.add('hidden');
+  resetLocalAiPanel();
   closeHistory(false);
   applyPracticeHeader(state.settings, state.pool);
 
@@ -1014,6 +1066,7 @@ function questionFavoriteButton(q, favorite) {
 }
 
 function renderReview(pool) {
+  resetLocalAiPanel();
   renderQuestionMaterial(null);
   const box = $('reviewList');
   if (!box) return;
@@ -1140,6 +1193,7 @@ function renderQuestion() {
   const q = state.current;
   applyPracticeHeader(state.settings || readSettings(), state.pool);
   renderQuestionMaterial(q);
+  refreshLocalAiQuestionPanel();
   $('questionCard')?.classList.remove('hidden');
   $('emptyState')?.classList.add('hidden');
   $('answerBox')?.classList.add('hidden');
@@ -1572,6 +1626,7 @@ async function finishQuiz() {
   }
 
   $('questionCard')?.classList.add('hidden');
+  resetLocalAiPanel();
   $('emptyState')?.classList.remove('hidden');
   const done = state.right + state.wrong;
   const rate = done ? Math.round(state.right / done * 100) : 0;

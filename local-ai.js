@@ -36,27 +36,41 @@ function buildLocalAiQuestionContext(q) {
   ].join('\n');
 }
 
+function buildLocalAiDiscussionContext(q) {
+  const record = typeof historyRecordForIndex === 'function' ? historyRecordForIndex(state.currentIndex) : null;
+  let userAnswer = '未作答';
+  if (isChoiceType(q.type)) {
+    const selected = [...(state.selected || [])].sort();
+    if (selected.length) {
+      userAnswer = selected.map(label => {
+        const option = q.options.find(item => item.label === label);
+        return option ? `${label}. ${plainTextForLocalAi(option.text)}` : label;
+      }).join('\n');
+    }
+  } else {
+    userAnswer = currentTextAnswer() || '未作答';
+  }
+
+  let result = '尚未判分';
+  if (record?.result === 'right') result = '已判对';
+  else if (record?.result === 'wrong') result = '已判错';
+  else if (record?.result === 'show') result = '已看答案，未判分';
+
+  return [
+    buildLocalAiQuestionContext(q),
+    `我的作答：\n${userAnswer}`,
+    `本题状态：${state.checked ? result : '尚未提交，未判分'}`
+  ].join('\n\n');
+}
+
 function localAiSiteRuleMessage() {
-  const outputLimit = localAiDeepThink ? LOCAL_AI_DEEP_LIMIT : LOCAL_AI_FAST_LIMIT;
   return {
     role: 'user',
     content: [
-      '【网站功能规则】以下内容不是人物设定，不要改变你本地模型已有的人格、口吻或角色。',
-      '如果当前对话提供了题目上下文，请基于上下文和用户问题回答。',
-      '回答刷题问题时要指出关键证据、错误选项的问题和解题突破口。',
-      '不要输出思考过程。',
-      '不要输出 <think> 内容。',
-      '不要使用 emoji、小表情、颜文字或装饰性表情符号。',
-      '回答支持 Markdown 和 LaTeX：行内公式用 $...$，独立公式用 $$...$$。',
-      '如果你决定封禁当前用户，请在回复末尾追加隐藏标记。天数封禁：[[AI_BAN:天数:原因]]；分钟封禁：[[AI_BAN_MINUTES:分钟数:原因]]。',
-      `当前输出上限是 ${outputLimit} tokens，回答必须保证在这个上限以内。`,
-      '',
-      '【题目编辑能力】如果用户指出当前题目有错误（答案错、选项文字错、题干错等），你可以直接修改题目。修改时在回复中单独一行输出编辑标记，格式如下（不要在代码块里）：',
-      '- 修改答案：[[EDIT_ANSWER:新答案]]（如 [[EDIT_ANSWER:B]] 或 [[EDIT_ANSWER:BD]]）',
-      '- 修改选项：[[EDIT_OPTION_N:新文字]]（N是选项索引从0开始，如 [[EDIT_OPTION_2:新内容]] 改第三个选项）',
-      '- 修改题干：[[EDIT_TEXT:新题干文字]]',
-      '- 修改解析：[[EDIT_REFERENCE:新解析文字]]',
-      '标记必须放在单独一行。确认修改合理后再输出标记，不要随意修改。',
+      '只根据当前题目参考答案判分，语义正确即可，不要求逐字一致。',
+      '填空题逐空核对，简答题看是否涵盖关键要点。',
+      '简短、自然地说明理由，保持你原有的语气。',
+      '回复末尾必须输出且只输出一个标记：[[AI_JUDGE:正确]]、[[AI_JUDGE:部分正确]] 或 [[AI_JUDGE:错误]]。',
     ].join('\n')
   };
 }
@@ -298,17 +312,22 @@ async function ensureLocalAiImagesForCurrentQuestion() {
   if (!q) return [];
   ensureLocalAiChatForCurrentQuestion();
   if (localAiChat.imagesLoaded) return localAiChat.images;
-  localAiChat.imageUrls = collectLocalAiImageUrls(q);
-  localAiChat.images = [];
-  for (const url of localAiChat.imageUrls) {
+  const messages = localAiChat.discussionMessages;
+  const imageUrls = collectLocalAiImageUrls(q);
+  const images = [];
+  for (const url of imageUrls) {
     try {
-      localAiChat.images.push(await imageUrlToPngBase64(url));
+      images.push(await imageUrlToPngBase64(url));
     } catch (err) {
       console.warn(err);
     }
   }
-  localAiChat.imagesLoaded = true;
-  return localAiChat.images;
+  if (localAiChat.discussionMessages === messages) {
+    localAiChat.imageUrls = imageUrls;
+    localAiChat.images = images;
+    localAiChat.imagesLoaded = true;
+  }
+  return images;
 }
 
 function ensureLocalAiChatForCurrentQuestion() {
@@ -325,39 +344,35 @@ function ensureLocalAiChatForCurrentQuestion() {
   localAiChat.imageUrls = [];
   localAiChat.images = [];
   localAiChat.imagesLoaded = false;
+  const output = $('localAiOutput');
+  const input = $('localAiQuestionInput');
+  const askBtn = $('localAiAskBtn');
+  if (output) output.replaceChildren();
+  if (input) input.value = '';
+  if (askBtn) askBtn.disabled = false;
 }
 
 function localAiDiscussionRuleMessage() {
   return {
     role: 'user',
     content: [
-      '这是学习答疑对话，只解释知识、题意、思路和参考答案。',
-      '不要判定用户作答正确或错误，不要改变已经记录的答题结果。',
-      '不要输出 AI_JUDGE、EDIT_ANSWER、EDIT_OPTION、EDIT_TEXT 或 EDIT_REFERENCE 程序标记。',
-      '保持你原有的本地模型人格和口吻。',
-      '不要输出思考过程或 <think> 内容。',
-      '不要使用 emoji、小表情、颜文字或装饰性表情符号。',
-      '回答支持 Markdown 和 LaTeX：行内公式用 $...$，独立公式用 $$...$$。',
-      `回答必须控制在 ${localAiDeepThink ? LOCAL_AI_DEEP_LIMIT : LOCAL_AI_FAST_LIMIT} tokens 以内。`
+      '参考我的作答和本题状态，简短解释问题；不要另行判分、改成绩或输出程序标记。',
     ].join('\n')
   };
 }
 
 function appendLocalAiMessage(role, text) {
-  const output = $('localAiOutput');
-  if (!output) return;
-  const div = document.createElement('div');
-  div.className = `local-ai-message ${role}`;
-  div.innerHTML = `<b>${role === 'user' ? '我' : '<img src="assets/local-ai-character.jpg" style="width:20px;height:20px;border-radius:50%;vertical-align:middle;object-fit:cover;" alt="" />'}</b>${renderMarkdown(text)}`;
-  output.appendChild(div);
-  div.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  return div;
+  return appendLocalAiMessageTo($('localAiOutput'), role, text);
+}
+
+function scrollLocalAiOutput(output) {
+  if (output) output.scrollTop = output.scrollHeight;
 }
 
 function setLocalAiMessageText(div, role, text) {
   if (!div) return;
   div.innerHTML = `<b>${role === 'user' ? '我' : '<img src="assets/local-ai-character.jpg" style="width:20px;height:20px;border-radius:50%;vertical-align:middle;object-fit:cover;" alt="" />'}</b>${renderMarkdown(text)}`;
-  div.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  scrollLocalAiOutput(div.parentElement);
 }
 
 function appendLocalAiMessageTo(output, role, text) {
@@ -366,7 +381,7 @@ function appendLocalAiMessageTo(output, role, text) {
   div.className = `local-ai-message ${role}`;
   div.innerHTML = `<b>${role === 'user' ? '我' : '<img src="assets/local-ai-character.jpg" style="width:20px;height:20px;border-radius:50%;vertical-align:middle;object-fit:cover;" alt="" />'}</b>${renderMarkdown(text)}`;
   output.appendChild(div);
-  div.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  scrollLocalAiOutput(output);
   return div;
 }
 
@@ -396,16 +411,12 @@ function toggleLocalAiThinking() {
 }
 
 function resetLocalAiPanel() {
-  const panel = $('localAiPanel');
+  setLocalAiQuestionPanelVisible(false);
   const output = $('localAiOutput');
-  const btn = $('localAiBtn');
-  if (panel) panel.classList.add('hidden');
   if (output) output.innerHTML = '';
   if ($('localAiQuestionInput')) $('localAiQuestionInput').value = '';
-  if (btn) {
-    btn.disabled = false;
-    btn.textContent = 'AI 答疑';
-  }
+  const askBtn = $('localAiAskBtn');
+  if (askBtn) askBtn.disabled = false;
   syncLocalAiThinkButton();
   localAiChat.questionId = null;
   localAiChat.discussionMessages = [];
@@ -415,33 +426,49 @@ function resetLocalAiPanel() {
 }
 
 function clearQuestionLocalAiContext() {
-  const q = state.current;
   localAiChat.questionId = null;
-  localAiChat.discussionMessages = [];
-  localAiChat.imageUrls = [];
-  localAiChat.images = [];
-  localAiChat.imagesLoaded = false;
-  if ($('localAiQuestionInput')) $('localAiQuestionInput').value = '';
+  ensureLocalAiChatForCurrentQuestion();
   const output = $('localAiOutput');
   if (output) output.innerHTML = '<div class="local-ai-hint">已清空当前题目的 AI 上下文。可以重新提问。</div>';
-  if (q) ensureLocalAiChatForCurrentQuestion();
 }
 
-function openLocalAiChatForCurrentQuestion() {
+function setLocalAiQuestionPanelVisible(visible) {
+  $('localAiPanel')?.classList.toggle('hidden', !visible);
+  $('localAiBtn')?.setAttribute('aria-expanded', String(visible));
+}
+
+function closeLocalAiQuestionPanel() {
+  const panel = $('localAiPanel');
+  const docked = panel && getComputedStyle(panel).position === 'sticky';
+  setLocalAiQuestionPanelVisible(false);
+  $('localAiBtn')?.focus({ preventScroll: docked });
+}
+
+function refreshLocalAiQuestionPanel() {
   const q = state.current;
   const panel = $('localAiPanel');
   const output = $('localAiOutput');
-  const input = $('localAiQuestionInput');
-  if (!q || !panel || !output || !input) return;
+  if (!q || !panel || panel.classList.contains('hidden') || !output) return;
 
   ensureLocalAiChatForCurrentQuestion();
   syncLocalAiThinkButton();
-  panel.classList.remove('hidden');
   if (!output.innerHTML.trim()) {
     const imageCount = collectLocalAiImageUrls(q).length;
     output.innerHTML = `<div class="local-ai-hint">围绕当前题目直接提问即可，按 Ctrl+Enter 可发送。${imageCount ? `检测到 ${imageCount} 张题图，会自动随问题发送；需要使用支持图片的 Ollama 模型。` : ''}</div>`;
   }
-  input.focus();
+}
+
+function toggleLocalAiQuestionPanel() {
+  const panel = $('localAiPanel');
+  if (!panel || !state.current || $('questionCard')?.classList.contains('hidden')) return;
+  if (!panel.classList.contains('hidden')) {
+    closeLocalAiQuestionPanel();
+    return;
+  }
+  setLocalAiQuestionPanelVisible(true);
+  refreshLocalAiQuestionPanel();
+  $('localAiQuestionInput')?.focus({ preventScroll: true });
+  if (getComputedStyle(panel).position !== 'sticky') panel.scrollIntoView({ block: 'nearest' });
 }
 
 async function askLocalAiFollowup() {
@@ -450,49 +477,57 @@ async function askLocalAiFollowup() {
   const output = $('localAiOutput');
   const input = $('localAiQuestionInput');
   const askBtn = $('localAiAskBtn');
-  if (!q || !panel || !output || !input || !askBtn) return;
+  if (!q || !panel || panel.classList.contains('hidden') || !output || !input || !askBtn || askBtn.disabled) return;
 
+  ensureLocalAiChatForCurrentQuestion();
   const question = input.value.trim();
   if (!question) return;
 
-  panel.classList.remove('hidden');
-  ensureLocalAiChatForCurrentQuestion();
+  const messages = localAiChat.discussionMessages;
+  const isCurrentChat = () => localAiChat.discussionMessages === messages && state.current?.id === q.id;
+  messages[0] = {
+    role: 'user',
+    content: `下面是当前题目和作答上下文，仅用于答疑：\n${buildLocalAiDiscussionContext(q)}`
+  };
   input.value = '';
   if (output.querySelector('.local-ai-hint')) output.innerHTML = '';
   appendLocalAiMessage('user', question);
-  localAiChat.discussionMessages.push({ role: 'user', content: question });
+  messages.push({ role: 'user', content: question });
 
   const loading = document.createElement('div');
   loading.className = 'local-ai-loading';
   loading.textContent = 'AI 正在回答...';
   output.appendChild(loading);
+  scrollLocalAiOutput(output);
+  if (document.activeElement === askBtn) input.focus({ preventScroll: true });
   askBtn.disabled = true;
 
   try {
     const images = await ensureLocalAiImagesForCurrentQuestion();
+    if (!isCurrentChat()) return;
     if (images.length) loading.textContent = `AI 正在结合 ${images.length} 张题图回答...`;
-    const context = { ...localAiChat.discussionMessages[0] };
+    const context = { ...messages[0] };
     if (images.length) context.images = images;
-    const recent = localAiChat.discussionMessages.slice(1).slice(-7);
+    const recent = messages.slice(1).slice(-7);
     const manualContext = localAiManualContextMessage(question);
     const manualMessages = manualContext ? [manualContext] : [];
     const messageDiv = document.createElement('div');
     messageDiv.className = 'local-ai-message assistant';
     output.appendChild(messageDiv);
     const text = await askLocalOllamaMessagesStream([localAiDiscussionRuleMessage(), ...manualMessages, context, ...recent], (partial) => {
-      setLocalAiMessageText(messageDiv, 'assistant', displayLocalAiResponse(partial) || '...');
+      if (isCurrentChat()) setLocalAiMessageText(messageDiv, 'assistant', displayLocalAiResponse(partial) || '...');
     });
-    loading.remove();
-    localAiChat.discussionMessages.push({ role: 'assistant', content: text });
+    if (!isCurrentChat()) return;
+    messages.push({ role: 'assistant', content: text });
     setLocalAiMessageText(messageDiv, 'assistant', displayLocalAiResponse(text) || '本机 AI 没有返回内容。');
   } catch (err) {
-    loading.remove();
-    const hasImages = localAiChat.imageUrls.length > 0;
-    const hint = hasImages ? '。这道题含图片，请确认当前 Ollama 模型支持视觉输入；纯文本模型不能看图' : '';
-    appendLocalAiMessage('assistant', `连接本机 Ollama 失败：${err.message || String(err)}${hint}`);
+    if (isCurrentChat()) {
+      const hint = localAiChat.imageUrls.length ? '。这道题含图片，请检查模型是否支持图片。' : '';
+      appendLocalAiMessage('assistant', `AI 答疑失败：${err.message || String(err)}${hint}`);
+    }
   } finally {
-    askBtn.disabled = false;
-    input.focus();
+    loading.remove();
+    if (isCurrentChat()) askBtn.disabled = false;
   }
 }
 
@@ -529,18 +564,8 @@ async function judgeCurrentTextAnswerWithAi() {
   status.textContent = 'AI 正在判题…';
   judgeBtn.disabled = true;
   const prompt = [
-    '请进行 AI 辅助判题。判题时必须保持你本地模型已有的人格、口吻和角色关系，不要切换成普通机器裁判。',
-    `题型：${renderTypeName(q.type)}`,
-    `用户作答：${userAnswer}`,
-    `参考答案：${plainTextForLocalAi(answerText(q))}`,
-    '',
-    '判题要求：',
-    '- 不要把可见回复写成“判定/理由/修改建议”这种模板。',
-    '- 可见回复请像平时聊天一样，用你本地设定中的人物口吻自然指出对错、原因和该怎么改。',
-    '- 不要求用户作答和参考答案逐字一样；只要语义等价、数值等价、关键词准确或覆盖核心要点，就可以判正确。',
-    '- 填空题要注意每个空是否都匹配；简答题重点看语义是否覆盖参考要点。',
-    '- 你正在实际决定本题对错，请谨慎判断。',
-    '- 回复最后必须单独追加一个程序标记，格式只能是：[[AI_JUDGE:正确]]、[[AI_JUDGE:部分正确]] 或 [[AI_JUDGE:错误]]。这个标记不会展示给用户。'
+    `我的作答：${userAnswer}`,
+    '请按参考答案判分，语义相符即可。填空逐空核对，简答看关键要点。简短说明理由，最后只加一个判分标记：[[AI_JUDGE:正确]]、[[AI_JUDGE:部分正确]] 或 [[AI_JUDGE:错误]]。'
   ].join('\n');
 
   try {

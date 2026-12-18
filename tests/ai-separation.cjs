@@ -137,7 +137,11 @@ test('practice answers questions without judging, changing grades, or sharing th
   await discussionPanel.getByText('知识点解释', { exact: false }).waitFor();
 
   assert.equal(apiMessages.length, 1);
+  assert.ok(apiMessages[0][0].content.length < 100);
+  assert.doesNotMatch(apiMessages[0][0].content, /EDIT_ANSWER|AI_JUDGE/);
   assert.ok(!JSON.stringify(apiMessages[0]).includes(answer));
+  assert.match(JSON.stringify(apiMessages[0]), /我的作答：[\s\S]*未作答/);
+  assert.match(JSON.stringify(apiMessages[0]), /本题状态：[\s\S]*尚未提交，未判分/);
   const afterDiscussion = await page.evaluate(() => ({
     checked: state.checked,
     historyLength: state.history.length,
@@ -153,6 +157,9 @@ test('practice answers questions without judging, changing grades, or sharing th
   await page.locator('#localAiJudgeBtn').click();
   await page.getByText('判题完成。').waitFor();
   assert.ok(JSON.stringify(apiMessages[1]).includes(answer));
+  assert.ok(apiMessages[1][0].content.length < 250);
+  assert.ok(apiMessages[1][2].content.length < 250);
+  assert.match(apiMessages[1][2].content, /AI_JUDGE/);
   assert.equal(await page.locator('#answerBox').isVisible(), true);
   assert.match(await page.locator('#answerBox').innerText(), /AI 判定正确/);
   assert.equal(await page.locator('#localAiJudgeBtn').isVisible(), false);
@@ -169,7 +176,8 @@ test('practice answers questions without judging, changing grades, or sharing th
   await discussionPanel.getByRole('button', { name: '发送' }).click();
   await page.waitForFunction(() => localAiChat.discussionMessages.length === 5);
   assert.equal(apiMessages.length, 3);
-  assert.ok(!JSON.stringify(apiMessages[2]).includes(answer));
+  assert.ok(JSON.stringify(apiMessages[2]).includes(answer));
+  assert.match(JSON.stringify(apiMessages[2]), /本题状态：[\s\S]*已判对/);
   assert.equal(await page.evaluate(() => state.history.find(record => record.roundIndex === state.currentIndex).result), 'right');
   assert.equal(await page.evaluate(() => localAiChat.discussionMessages.length), 5);
 

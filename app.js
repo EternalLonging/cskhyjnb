@@ -166,7 +166,8 @@ function bindPractice() {
   $('showBtn')?.addEventListener('click', () => submitAnswer(true));
   $('retryWrongBtn')?.addEventListener('click', beginRetryCurrentWrongQuestion);
   $('nextBtn')?.addEventListener('click', nextQuestion);
-  $('localAiBtn')?.addEventListener('click', openLocalAiChatForCurrentQuestion);
+  $('localAiBtn')?.addEventListener('click', toggleLocalAiQuestionPanel);
+  $('localAiCloseBtn')?.addEventListener('click', closeLocalAiQuestionPanel);
   $('localAiSettingsBtn')?.addEventListener('click', openAiSettingsDialog);
   $('localAiJudgeBtn')?.addEventListener('click', judgeCurrentTextAnswerWithAi);
   $('localAiThinkBtn')?.addEventListener('click', toggleLocalAiThinking);
