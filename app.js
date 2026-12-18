@@ -177,9 +177,8 @@ function bindPractice() {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') askLocalAiFollowup();
   });
   $('backHomeBtn')?.addEventListener('click', async () => {
-    // 退出回首页前：做过题才把这一轮存档到历史。等写入完成再跳转，
-    // 避免 keepalive beacon 在同步导航时被浏览器取消导致丢记录。
-    try { await archiveRoundIfAttempted(getLocalProgressState()); } catch (err) {}
+    // 完整存入本地补传队列即可返回，首页启动后继续上传。
+    try { await archiveRoundIfAttempted(getLocalProgressState(), { background: true }); } catch (err) {}
     window.location.href = 'index.html';
   });
   $('restartBtn')?.addEventListener('click', async () => {
@@ -251,7 +250,14 @@ function handlePageHide() {
 }
 window.addEventListener('pagehide', handlePageHide);
 window.addEventListener('beforeunload', handlePageHide);
-window.addEventListener('pageshow', () => { pageExitHandled = false; });
+window.addEventListener('pageshow', () => {
+  pageExitHandled = false;
+  loadFavoritesFromCloud();
+});
+window.addEventListener('online', () => loadFavoritesFromCloud());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') loadFavoritesFromCloud();
+});
 
 const page = document.body.dataset.page;
 if (page === 'home') setupPasswordGate(bindHome);

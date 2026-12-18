@@ -21,6 +21,9 @@ function getWrongQuestions(course) {
 }
 
 function getFavoriteIds() {
+  if (syncState.enabled && syncState.key) {
+    return new Set(readFavoriteSyncState(syncState.key).ids);
+  }
   try {
     const saved = JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]');
     return new Set(Array.isArray(saved) ? saved : []);
@@ -30,6 +33,9 @@ function getFavoriteIds() {
 }
 
 function setQuestionFavorite(id, favorite) {
+  if (syncState.enabled && syncState.key) {
+    return saveQuestionFavoriteToCloud(id, favorite);
+  }
   const ids = getFavoriteIds();
   if (favorite) ids.add(id);
   else ids.delete(id);

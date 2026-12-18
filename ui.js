@@ -210,10 +210,8 @@ function topicChecksInTopic(group, topic) {
 }
 
 function setTopicMidState(topicEl) {
-  const group = topicEl?.dataset?.course;
-  const topic = topicEl?.dataset?.topic;
   const master = topicEl?.querySelector('.topicMidCheck');
-  const children = topicChecksInTopic(group, topic);
+  const children = [...topicEl.querySelectorAll('.topicCheck')];
   if (!master || !children.length) return;
   const checkedCount = children.filter(c => c.checked).length;
   master.checked = checkedCount === children.length;
@@ -221,8 +219,7 @@ function setTopicMidState(topicEl) {
 }
 
 function setGroupState(groupEl) {
-  const group = groupEl.dataset.course;
-  const children = topicChecksInGroup(group);
+  const children = [...groupEl.querySelectorAll('.topicCheck')];
   const master = groupEl.querySelector('.groupCheck');
   groupEl.querySelectorAll('.topic-topic-card').forEach(setTopicMidState);
   if (!master || !children.length) return;
@@ -232,7 +229,6 @@ function setGroupState(groupEl) {
 }
 
 function updateAllGroupStates() {
-  document.querySelectorAll('.topic-topic-card').forEach(setTopicMidState);
   document.querySelectorAll('.topic-group').forEach(setGroupState);
 }
 
@@ -722,19 +718,17 @@ function initTopics() {
       if (confirm(`删除标签 #${btn.dataset.tag} 吗？`)) { removeTagFromCourse(btn.dataset.course, btn.dataset.tag); initTopics(); }
     });
   }));
-  updateAllGroupStates();
-
   // 添加课程按钮
   var addCourseBtn = document.getElementById('addCourseBtn');
   if (addCourseBtn) {
-    addCourseBtn.addEventListener('click', function() {
+    addCourseBtn.onclick = function() {
       ensureAdminUnlocked(function() {
         var name = prompt('新课程（小方块）名称：');
         if (!name || !name.trim()) return;
         try { addCustomCourse(name.trim()); } catch(err) { alert(err.message); return; }
         initTopics();
       });
-    });
+    };
   }
   // 点击课程名 → 打开详情弹窗
   topicList.querySelectorAll('.course-name-click').forEach(function(nameEl) {
@@ -2979,15 +2973,33 @@ function importQuestionBankJson(text) {
   return importQuestionsIntoEdits(arr);
 }
 
+let wordImportLibraryPromise = null;
+
+async function loadWordImportLibrary() {
+  if (window.mammoth?.extractRawText) return;
+  if (!wordImportLibraryPromise) {
+    wordImportLibraryPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'assets/vendor/mammoth.browser.min.js';
+      script.onload = resolve;
+      script.onerror = () => {
+        script.remove();
+        wordImportLibraryPromise = null;
+        reject(new Error('Word 导入库加载失败，请重试。'));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  await wordImportLibraryPromise;
+}
+
 async function importWordOrTextFile(file, overlay) {
   const status = overlay?.querySelector('#adminFormStatus');
   const ext = String(file.name || '').split('.').pop().toLowerCase();
   const defaultTopic = safeFileStem(file.name);
   let rawText = '';
   if (ext === 'docx') {
-    if (!window.mammoth || !window.mammoth.extractRawText) {
-      throw new Error('Word 导入库还没有加载完成。请确认网络正常，刷新后再试。');
-    }
+    await loadWordImportLibrary();
     if (status) status.textContent = '正在读取 Word 文档...';
     const arrayBuffer = await readFileAsArrayBuffer(file);
     const result = await window.mammoth.extractRawText({ arrayBuffer });
@@ -3178,11 +3190,7 @@ async function resumeFromHistory(record) {
   payload._fromCloud = true;
   localStorage.setItem(PROGRESS_KEY, JSON.stringify(payload));
   localStorage.removeItem(FORCE_RESTART_KEY);
-  // 把记录的设置写回，让 practice 页 readSettings 与记录一致；
-  // 注意：不要写 quiz_pending_topics —— 那会让 startQuiz 强制重建题池，反而丢掉记录的 pool。
-  if (payload.settings) {
-    try { saveSettings(payload.settings); } catch (err) {}
-  }
+  // restoreProgressIfMatched 会从进度载入该轮配置，首页偏好由 SETTINGS_KEY 单独保存。
   window.location.href = 'practice.html';
   return true;
 }

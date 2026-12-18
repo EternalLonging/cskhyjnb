@@ -190,6 +190,7 @@ const syncState = {
   enabled: false,
   accessMode: '',
   status: '本地模式',
+  favoriteSyncError: '',
 };
 
 const noteFetchState = {
@@ -650,7 +651,7 @@ function renderSyncBadge() {
   }
   const isSingle = isStandaloneMode();
   const keyText = isSingle ? '单机模式' : (syncState.key ? `同步码：${escapeHtml(syncState.key)}` : '未设置同步码');
-  const statusText = isSingle ? '不发题解/评论' : escapeHtml(syncState.status || '本地模式');
+  const statusText = isSingle ? '不发题解/评论' : escapeHtml(syncState.favoriteSyncError || syncState.status || '本地模式');
   badge.innerHTML = `
     <span>${keyText}</span>
     <b>${statusText}</b>
@@ -923,6 +924,9 @@ async function initSync(key) {
   const client = initSupabaseClient();
   if (!client) return;
   syncState.enabled = true;
+  syncState.favoriteSyncError = '';
+  initializeFavoriteSync();
+  loadFavoritesFromCloud();
   syncState.status = '正在同步...';
   renderSyncBadge();
   try {
@@ -975,6 +979,153 @@ function loadUserMetaInBackground() {
     }
     syncState.status = '已同步';
     renderSyncBadge();
+  });
+}
+
+// ——— 题目收藏同步：每题一行，取消收藏保留 false，避免旧设备重新带回收藏。———
+
+let favoriteCloudQueue = Promise.resolve();
+
+function readFavoriteSyncState(key) {
+  const raw = localStorage.getItem(FAVORITES_SYNC_STORAGE + encodeURIComponent(key));
+  return raw ? JSON.parse(raw) : { ids: [], pending: {}, legacyIds: [] };
+}
+
+function writeFavoriteSyncState(key, record) {
+  localStorage.setItem(FAVORITES_SYNC_STORAGE + encodeURIComponent(key), JSON.stringify(record));
+}
+
+function initializeFavoriteSync() {
+  const key = syncState.key;
+  if (localStorage.getItem(FAVORITES_SYNC_STORAGE + encodeURIComponent(key))) return;
+  let legacyIds = [];
+  if (!localStorage.getItem(FAVORITES_MIGRATED_KEY)) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]');
+      if (Array.isArray(saved)) legacyIds = saved.filter(id => typeof id === 'string');
+    } catch (_) {}
+    // 缺少固定编号的旧题可从当前进度和本地历史中的题目内容找回。
+    const snapshots = [getLocalProgressState(), ...readLocalHistory()];
+    const oldQuestions = snapshots.flatMap(record => Array.isArray(record?.pool) ? record.pool : []);
+    const currentIds = new Set(questions.map(question => question.id));
+    const recovered = new Map(oldQuestions
+      .map(question => [question.id, builtinQuestionId(question)])
+      .filter(([, id]) => currentIds.has(id)));
+    legacyIds = [...new Set(legacyIds.map(id => currentIds.has(id) ? id : (recovered.get(id) || id)))];
+  }
+  writeFavoriteSyncState(key, { ids: legacyIds, pending: {}, legacyIds });
+  localStorage.setItem(FAVORITES_MIGRATED_KEY, '1');
+}
+
+function enqueueFavoriteCloudOperation(key, operation) {
+  const result = favoriteCloudQueue.then(operation).catch(error => {
+    console.warn('收藏同步失败，已保存在本机：', error);
+    if (syncState.enabled && syncState.key === key) {
+      syncState.favoriteSyncError = '收藏同步失败，已保存在本机';
+      renderSyncBadge();
+    }
+    return false;
+  });
+  favoriteCloudQueue = result;
+  return result;
+}
+
+function saveQuestionFavoriteToCloud(id, favorite) {
+  const key = syncState.key;
+  const record = readFavoriteSyncState(key);
+  const ids = new Set(record.ids);
+  if (favorite) ids.add(id);
+  else ids.delete(id);
+  record.ids = [...ids];
+  record.legacyIds = record.legacyIds.filter(value => value !== id);
+  record.pending[id] = { favorite: Boolean(favorite), token: `${Date.now()}-${Math.random()}` };
+  writeFavoriteSyncState(key, record);
+  return flushFavoritesToCloud();
+}
+
+async function uploadPendingFavorites(key, client) {
+  const pending = Object.entries(readFavoriteSyncState(key).pending);
+  if (!pending.length) return true;
+  const rows = pending.map(([id, change]) => ({
+    sync_key: key,
+    deck_key: FAVORITES_DECK_PREFIX + id,
+    state: { favorite: change.favorite },
+  }));
+  const { error } = await client.from('study_progress').upsert(rows);
+  if (error) throw error;
+  // 上传期间仍可继续操作。同题的新操作必须留在重试队列中。
+  const current = readFavoriteSyncState(key);
+  for (const [id, change] of pending) {
+    if (current.pending[id]?.token === change.token) delete current.pending[id];
+  }
+  writeFavoriteSyncState(key, current);
+  if (syncState.enabled && syncState.key === key) {
+    syncState.favoriteSyncError = '';
+    syncState.status = '收藏已同步';
+    renderSyncBadge();
+  }
+  return true;
+}
+
+function flushFavoritesToCloud() {
+  if (!syncState.enabled || !syncState.client || !syncState.key) return Promise.resolve(false);
+  const key = syncState.key;
+  const client = syncState.client;
+  return enqueueFavoriteCloudOperation(key, () => uploadPendingFavorites(key, client));
+}
+
+function refreshFavoriteControls() {
+  if (isHomePage()) refreshCourseBooks('favorite');
+  const ids = getFavoriteIds();
+  document.querySelectorAll('.question-favorite').forEach(button => {
+    updateFavoriteButton(button, ids.has(button.dataset.questionId));
+  });
+}
+
+function loadFavoritesFromCloud() {
+  if (!syncState.enabled || !syncState.client || !syncState.key) return Promise.resolve(false);
+  const key = syncState.key;
+  const client = syncState.client;
+  return enqueueFavoriteCloudOperation(key, async () => {
+    const remote = new Map();
+    const pageSize = 500;
+    let offset = 0;
+    let rows;
+    do {
+      const { data, error } = await client.from('study_progress')
+        .select('deck_key,state')
+        .eq('sync_key', key)
+        .like('deck_key', `${FAVORITES_DECK_PREFIX}%`)
+        .order('deck_key', { ascending: true })
+        .range(offset, offset + pageSize - 1);
+      if (error) throw error;
+      rows = data || [];
+      for (const row of rows) {
+        if (typeof row.state?.favorite === 'boolean') {
+          remote.set(row.deck_key.slice(FAVORITES_DECK_PREFIX.length), row.state.favorite);
+        }
+      }
+      offset += pageSize;
+    } while (rows.length === pageSize);
+
+    const record = readFavoriteSyncState(key);
+    // 旧版本地收藏只迁移一次，云端已有的取消收藏记录优先。
+    for (const id of record.legacyIds) {
+      if (!remote.has(id) && !record.pending[id]) {
+        record.pending[id] = { favorite: true, token: `${Date.now()}-${Math.random()}` };
+      }
+    }
+    record.legacyIds = [];
+    for (const [id, change] of Object.entries(record.pending)) remote.set(id, change.favorite);
+    record.ids = [...remote].filter(([, favorite]) => favorite).map(([id]) => id);
+    writeFavoriteSyncState(key, record);
+    if (syncState.enabled && syncState.key === key) refreshFavoriteControls();
+    await uploadPendingFavorites(key, client);
+    if (syncState.enabled && syncState.key === key) {
+      syncState.favoriteSyncError = '';
+      renderSyncBadge();
+    }
+    return true;
   });
 }
 
@@ -1705,6 +1856,7 @@ function archiveRound(finished, progress, options = {}) {
     archiveRoundLocal(record);
     return true;
   }
+  if (options.background && queueHistoryArchiveRetry(record)) return true;
   return Promise.resolve(archiveRoundCloudBeacon(record, options))
     .then(uploaded => uploaded || isHistoryArchiveRetryDurable(record));
 }
@@ -1734,8 +1886,14 @@ async function listHistoryRecords() {
   if (isStandaloneMode()) {
     return readLocalHistory().sort((a, b) => Number(b.savedAt || 0) - Number(a.savedAt || 0)).slice(0, HISTORY_MAX);
   }
-  try { return await listHistoryCloud(); }
-  catch (err) { console.warn('读取历史记录失败：', err); return []; }
+  const pending = readPendingHistoryArchives()
+    .filter(entry => entry.syncKey === syncState.key)
+    .map(pendingHistoryArchiveRecord).filter(Boolean);
+  let cloud = [];
+  try { cloud = await listHistoryCloud(); }
+  catch (err) { console.warn('读取历史记录失败：', err); }
+  return [...new Map([...cloud, ...pending].map(record => [record.id, record])).values()]
+    .sort((a, b) => Number(b.savedAt || 0) - Number(a.savedAt || 0)).slice(0, HISTORY_MAX);
 }
 
 // 按需取一条完整历史记录（含题池）。单机模式本地数组已是完整记录，云端按需拉取。
@@ -1744,6 +1902,8 @@ async function loadHistoryRecord(id) {
   if (isStandaloneMode()) {
     return readLocalHistory().find(r => String(r.id) === String(id)) || null;
   }
+  const pending = readPendingHistoryArchives().find(entry => entry.syncKey === syncState.key && entry.recordId === id);
+  if (pending) return pendingHistoryArchiveRecord(pending);
   try { return await loadHistoryRecordCloud(id); }
   catch (err) { console.warn('读取历史记录失败：', err); return null; }
 }
@@ -1754,5 +1914,10 @@ async function removeHistoryRecord(id) {
     writeLocalHistory(readLocalHistory().filter(r => String(r.id) !== String(id)));
     return true;
   }
-  return removeHistoryCloud(id);
+  const removed = await removeHistoryCloud(id);
+  if (removed) {
+    writePendingHistoryArchives(readPendingHistoryArchives()
+      .filter(entry => entry.syncKey !== syncState.key || entry.recordId !== id));
+  }
+  return removed;
 }

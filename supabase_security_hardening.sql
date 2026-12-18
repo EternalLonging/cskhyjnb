@@ -362,6 +362,7 @@ using (
     and left(sync_key, 2) <> '__'
     and (
       deck_key in ('__meta_v1__', '__ai_ban_v1__')
+      or deck_key like 'favorite:%'
       or deck_key like 'progress:%'
       or deck_key like 'history:%'
     )
@@ -380,6 +381,7 @@ with check (
   and left(sync_key, 2) <> '__'
   and (
     deck_key in ('__meta_v1__', '__ai_ban_v1__')
+    or deck_key like 'favorite:%'
     or deck_key like 'progress:%'
     or deck_key like 'history:%'
   )
@@ -394,6 +396,7 @@ using (
   and left(sync_key, 2) <> '__'
   and (
     deck_key in ('__meta_v1__', '__ai_ban_v1__')
+    or deck_key like 'favorite:%'
     or deck_key like 'progress:%'
     or deck_key like 'history:%'
   )
@@ -403,6 +406,7 @@ with check (
   and left(sync_key, 2) <> '__'
   and (
     deck_key in ('__meta_v1__', '__ai_ban_v1__')
+    or deck_key like 'favorite:%'
     or deck_key like 'progress:%'
     or deck_key like 'history:%'
   )

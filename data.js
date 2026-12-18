@@ -3,6 +3,19 @@
 // 依赖：config.js, utils.js
 // =============================================================================
 
+function builtinQuestionId(question) {
+  const identity = [
+    question.source || '手动题库', String(question.topic || '自定义题库').trim(),
+    Number(question.number || 0), question.type || 'single', String(question.text || '').trim(),
+  ];
+  return `base_${simpleHash(JSON.stringify(identity))}`;
+}
+
+// 为缺少编号的内置题补固定编号，供收藏、错题和跨设备进度共同引用。
+baseQuestions.forEach(question => {
+  if (!question.id) question.id = builtinQuestionId(question);
+});
+
 function emptyQuestionEdits() {
   return { version: 1, updatedAt: 0, deletedIds: [], overrides: {}, custom: [], customTopics: [], customSubTopics: [], customCourses: [] };
 }

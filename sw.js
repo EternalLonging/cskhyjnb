@@ -1,8 +1,9 @@
-const CACHE_NAME = 'quiz-v46';
+const CACHE_NAME = 'quiz-v47';
 const SHELL_ASSETS = [
   '.','index.html','practice.html','style.css','manifest.json','3.png',
   'questions_linux_review.js?v=1',
   'questions_python_2024.js?v=2',
+  'assets/vendor/katex/katex.min.css','assets/vendor/katex/katex.min.js','assets/vendor/supabase.js','assets/vendor/mammoth.browser.min.js',
   'questions_computer_org_choice.js','questions_computer_org_fill.js','questions.js','questions_xi_jinping.js','questions_professional_english.js','cet6-data.js','cet6-transcripts.js','cet6.js','config.js','utils.js','data.js','sync.js','state.js','ui.js','topic-manager.js','local-ai.js','manual.js','app.js',
 ];
 self.addEventListener('install', (e) => {
@@ -20,6 +21,7 @@ self.addEventListener('fetch', (e) => {
   }
   if (url.hostname === 'cdn.jsdelivr.net') { e.respondWith(networkFirst(e.request)); return; }
   if (url.hostname.includes('supabase.co')) return;
+  if (url.pathname.includes('/assets/vendor/')) { e.respondWith(cacheFirst(e.request)); return; }
   if (/\/assets\/cet6\/.*\.mp3$/i.test(url.pathname)) { e.respondWith(fetch(e.request)); return; }
   if (url.pathname.includes('/assets/')) { e.respondWith(staleWhileRevalidate(e.request)); return; }
   e.respondWith(cacheFirst(e.request));

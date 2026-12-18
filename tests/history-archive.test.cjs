@@ -92,6 +92,9 @@ function createHistoryRuntime(options = {}) {
     archiveRound,
     retryPendingHistoryArchive,
     readPendingHistoryArchives,
+    listHistoryRecords,
+    loadHistoryRecord,
+    removeHistoryRecord,
     HISTORY_ARCHIVE_KEEPALIVE_MAX_BYTES,
   };`, context, { filename: 'sync-history-section.js' });
   context.__trimCalls = 0;
@@ -247,6 +250,54 @@ test('archive is safe to discard only when a complete retry record is durable', 
   assert.equal(marker.recordId, largeRecord.id);
 });
 
+test('background navigation archives locally before any network request', async () => {
+  let requests = 0;
+  const runtime = createHistoryRuntime({ fetch: async () => {
+    requests += 1;
+    return { ok: true };
+  } });
+  const record = makeRecord('background');
+  assert.equal(await runtime.api.archiveRound(false, record, { background: true }), true);
+  assert.equal(requests, 0);
+  assert.equal(runtime.api.readPendingHistoryArchives()[0].record.pool[0].text, 'background');
+  assert.equal(await runtime.api.retryPendingHistoryArchive(), true);
+  assert.equal(requests, 1);
+  assert.equal(runtime.api.readPendingHistoryArchives().length, 0);
+});
+
+test('background navigation awaits upload if a complete local copy cannot fit', async () => {
+  const record = makeRecord('x'.repeat(25000));
+  let completeUpload;
+  const runtime = createHistoryRuntime({
+    storage: createStorage({ maxValueLength: 1000 }),
+    fetch: () => new Promise(resolve => { completeUpload = resolve; }),
+  });
+  let finished = false;
+  const uploading = runtime.api.archiveRound(false, record, { background: true }).then(safe => {
+    finished = true;
+    return safe;
+  });
+  assert.equal(finished, false);
+  assert.equal(runtime.api.readPendingHistoryArchives()[0].record, undefined);
+  completeUpload({ ok: true });
+  assert.equal(await uploading, true);
+});
+
+test('queued history is listed and can be resumed before its upload completes', async () => {
+  const runtime = createHistoryRuntime();
+  const record = makeRecord('queued', 1700000000001);
+  runtime.context.__cloudRecords = [{ id: record.id, savedAt: record.savedAt - 1, _lite: true }];
+  vm.runInContext('listHistoryCloud = async () => __cloudRecords;', runtime.context);
+  await runtime.api.archiveRound(false, record, { background: true });
+  const records = await runtime.api.listHistoryRecords();
+  assert.equal(records.length, 1);
+  assert.equal(records[0].pool[0].text, 'queued');
+  assert.equal((await runtime.api.loadHistoryRecord(record.id)).pool[0].text, 'queued');
+  vm.runInContext('removeHistoryCloud = async () => true;', runtime.context);
+  assert.equal(await runtime.api.removeHistoryRecord(record.id), true);
+  assert.equal(runtime.api.readPendingHistoryArchives().length, 0);
+});
+
 test('pagehide and beforeunload share one unload attempt until pageshow', () => {
   const listeners = {};
   let archives = 0;
@@ -257,7 +308,10 @@ test('pagehide and beforeunload share one unload attempt until pageshow', () => 
   assert.ok(start >= 0 && end > start, 'page exit section not found');
   const context = vm.createContext({
     window: { addEventListener: (name, callback) => { listeners[name] = callback; } },
-    document: { body: { dataset: { page: 'practice' } } },
+    document: {
+      body: { dataset: { page: 'practice' } },
+      addEventListener: (name, callback) => { listeners[name] = callback; },
+    },
     getLocalProgressState: () => ({ id: 'progress' }),
     archiveRoundIfAttempted: (progress, options) => {
       archives += 1;
@@ -265,6 +319,7 @@ test('pagehide and beforeunload share one unload attempt until pageshow', () => 
     },
     flushProgressToCloud: () => { progressFlushes += 1; },
     flushMetaToCloud: () => { metaFlushes += 1; },
+    loadFavoritesFromCloud: () => {},
   });
   vm.runInContext(appSource.slice(start, end), context, { filename: 'app-page-exit.js' });
 
