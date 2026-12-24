@@ -30,7 +30,10 @@ function buildLocalAiQuestionContext(q) {
     `题型：${renderTypeName(q.type)}`,
     `专题：${q.topic || ''}`,
     `题干：${plainTextForLocalAi(q.text)}`,
-    `选项：\n${options}`,
+    ...(q.type === 'matching' ? [
+      `待匹配定义：\n${q.matchingPairs.map((pair, index) => `${index + 1}. ${plainTextForLocalAi(pair.prompt)}`).join('\n')}`,
+      `可选术语：${q.matchingOptions.join('、')}`,
+    ] : [`选项：\n${options}`]),
     `${answerLabel}：${plainTextForLocalAi(answerText(q))}`,
     '如果随消息附带了图片，请结合图片内容回答。'
   ].join('\n');
@@ -642,6 +645,13 @@ function applyAiTextJudgement(q, userAnswer, feedback) {
       `<br><b>你的作答：</b><br>${renderMarkdown(mineText)}`,
       `<br><b>AI 判题说明：</b><br>${renderMarkdown(displayLocalAiResponse(feedback))}`
     ].join('');
+  }
+
+  if (q.type === 'matching') {
+    setMatchingDisabled(true);
+    renderMatchingFeedback(historyRecordForIndex(state.currentIndex));
+    if ($('answerBox')) $('answerBox').innerHTML += `<p>${renderMarkdown(displayLocalAiResponse(feedback))}</p>`;
+    $('matchingArea')?.scrollIntoView({ block: 'start' });
   }
 
   if (typeof renderQuestionNotes === 'function') renderQuestionNotes(q);

@@ -109,6 +109,7 @@ function isTypingInForm() {
 }
 
 function handleKeyboardControl(event) {
+  if ($('matchingOptionsDialog')?.open) return;
   if (!isDesktopHistoryLayout()) return;
   if (state.settings?.mode === 'review') return;
   const shortcut = event.key.toLowerCase();

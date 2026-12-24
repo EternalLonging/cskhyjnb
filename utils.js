@@ -160,7 +160,7 @@ function renderMarkdown(text) {
 }
 
 function renderTypeName(type) {
-  return type === 'multiple' ? '多选题' : type === 'fill' ? '填空题' : type === 'short' ? '简答题' : '单选题';
+  return type === 'multiple' ? '多选题' : type === 'fill' ? '填空题' : type === 'short' ? '简答题' : type === 'matching' ? '匹配题' : '单选题';
 }
 
 function formatTime(ts) {

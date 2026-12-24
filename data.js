@@ -70,7 +70,7 @@ function deriveCourseName(q = {}) {
 function normalizeQuestion(raw = {}, fallback = {}) {
   const id = String(raw.id || fallback.id || `custom_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const topic = String(raw.topic || fallback.topic || '自定义题库').trim() || '自定义题库';
-  const allowedType = ['single', 'multiple', 'fill', 'short'];
+  const allowedType = ['single', 'multiple', 'fill', 'short', 'matching'];
   const type = allowedType.includes(raw.type) ? raw.type : (allowedType.includes(fallback.type) ? fallback.type : 'single');
   const baseOptions = Array.isArray(raw.options) && raw.options.length ? raw.options : (fallback.options || []);
   const options = baseOptions
@@ -89,6 +89,15 @@ function normalizeQuestion(raw = {}, fallback = {}) {
   const course = String(raw.course || fallback.course || deriveCourseName({ topic, source: raw.source || fallback.source, source_stem: raw.source_stem || fallback.source_stem })).trim();
   const subtopic = String(raw.subtopic || fallback.subtopic || raw.source_stem || fallback.source_stem || topic).trim() || topic;
   const reference = String(raw.reference ?? fallback.reference ?? '').trim();
+  const matchingPairs = type === 'matching'
+    ? (Array.isArray(raw.matchingPairs) ? raw.matchingPairs : (fallback.matchingPairs || []))
+      .map(pair => ({ prompt: String(pair?.prompt || '').trim(), answer: String(pair?.answer || '').trim() }))
+      .filter(pair => pair.prompt && pair.answer)
+    : [];
+  const matchingOptions = type === 'matching'
+    ? [...new Set((Array.isArray(raw.matchingOptions) ? raw.matchingOptions : (fallback.matchingOptions || []))
+      .map(option => String(option || '').trim()).filter(Boolean))]
+    : [];
   return {
     source: String(raw.source || fallback.source || '手动题库'),
     source_stem: String(raw.source_stem || fallback.source_stem || raw.source || fallback.source || '手动题库'),
@@ -101,6 +110,7 @@ function normalizeQuestion(raw = {}, fallback = {}) {
     options,
     answer,
     reference,
+    ...(type === 'matching' ? { matchingPairs, matchingOptions } : {}),
     id,
     lockOptions: Boolean(raw.lockOptions || fallback.lockOptions),
     ...(type === 'fill' && (raw.exactFill ?? fallback.exactFill) ? { exactFill: true } : {}),
@@ -115,15 +125,26 @@ function computeSummary(bank) {
   const out = {};
   bank.forEach(q => {
     const topic = q.topic || '未分类';
-    if (!out[topic]) out[topic] = { total: 0, single: 0, multiple: 0, fill: 0, short: 0, source: q.source || q.source_stem || '手动题库' };
+    if (!out[topic]) out[topic] = { total: 0, single: 0, multiple: 0, fill: 0, short: 0, matching: 0, source: q.source || q.source_stem || '手动题库' };
     out[topic].total += 1;
     if (q.type === 'multiple') out[topic].multiple += 1;
     else if (q.type === 'fill') out[topic].fill += 1;
     else if (q.type === 'short') out[topic].short += 1;
+    else if (q.type === 'matching') out[topic].matching += 1;
     else out[topic].single += 1;
     if (!out[topic].source && q.source) out[topic].source = q.source;
   });
   return out;
+}
+
+function questionHasValidAnswer(question) {
+  if (isChoiceType(question.type)) return question.options.length >= 2 && Boolean(question.answer);
+  if (question.type === 'matching') {
+    if (question.matchingPairs.length < 2 || question.matchingOptions.length < question.matchingPairs.length) return false;
+    const optionKeys = new Set(question.matchingOptions.map(normalizeFreeText));
+    return question.matchingPairs.every(pair => optionKeys.has(normalizeFreeText(pair.answer)));
+  }
+  return Boolean(question.answer || question.reference);
 }
 
 function refreshQuestionBank() {
@@ -135,11 +156,11 @@ function refreshQuestionBank() {
     const id = String(base.id || '');
     if (deleted.has(id)) return;
     const q = overrides[id] ? normalizeQuestion({ ...overrides[id], id }, base) : normalizeQuestion(base, base);
-    if (q.text && (isChoiceType(q.type) ? (q.options.length >= 2 && q.answer) : (q.answer || q.reference))) bank.push(q);
+    if (q.text && questionHasValidAnswer(q)) bank.push(q);
   });
   (edits.custom || []).forEach(item => {
     const q = normalizeQuestion({ ...item, custom: true }, item);
-    if (!deleted.has(q.id) && q.text && (isChoiceType(q.type) ? (q.options.length >= 2 && q.answer) : (q.answer || q.reference))) bank.push(q);
+    if (!deleted.has(q.id) && q.text && questionHasValidAnswer(q)) bank.push(q);
   });
   questions = bank;
   summary = computeSummary(bank);
@@ -170,6 +191,9 @@ function questionById(id) {
 
 function answerText(q) {
   if (!isChoiceType(q.type)) {
+    if (q.type === 'matching') {
+      return (q.matchingPairs || []).map((pair, index) => `第${index + 1}项：${pair.answer}`).join('　');
+    }
     // 多空填空（答案多行）：展示成「第1空：A / B　第2空：C」。
     if (q.type === 'fill') {
       if (q.exactFill && q.reference) return q.reference;
@@ -295,7 +319,7 @@ function buildTopicHierarchy() {
 }
 
 function countSummaryText(info) {
-  return `共 ${info.total || 0} 题，单选 ${info.single || 0}，多选 ${info.multiple || 0}，填空 ${info.fill || 0}，简答 ${info.short || 0}`;
+  return `共 ${info.total || 0} 题，单选 ${info.single || 0}，多选 ${info.multiple || 0}，填空 ${info.fill || 0}，简答 ${info.short || 0}，匹配 ${info.matching || 0}`;
 }
 
 // ——— 设置读取 ———
@@ -304,7 +328,7 @@ function defaultSettings() {
   return {
     mode: 'practice', type: 'all', order: 'random',
     singleFirst: false, shuffleOptions: true, autoSubmit: false, autoNextCorrect: true,
-    count: 30, useTypeCounts: false, singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0,
+    count: 30, useTypeCounts: false, singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0, matchingCount: 0,
     topics: allTopicKeys(), favoriteCourses: [], cet6Selection: null,
   };
 }
@@ -328,7 +352,7 @@ function readSettings() {
       ? merged.favoriteCourses.filter(course => availableCourses.has(course))
       : [])];
     merged.count = Math.max(1, Number(merged.count || 30));
-    ['singleCount','multipleCount','fillCount','shortCount'].forEach(k => merged[k] = Math.max(0, Number(merged[k] || 0)));
+    ['singleCount','multipleCount','fillCount','shortCount','matchingCount'].forEach(k => merged[k] = Math.max(0, Number(merged[k] || 0)));
     merged.singleFirst = Boolean(merged.singleFirst);
     merged.shuffleOptions = merged.shuffleOptions !== false;
     merged.autoSubmit = Boolean(merged.autoSubmit);

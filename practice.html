@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="3.png" />
   <link rel="icon" type="image/png" href="3.png" />
 
-  <link rel="stylesheet" href="style.css?v=31" />
+  <link rel="stylesheet" href="style.css?v=33" />
   <link rel="stylesheet" href="assets/vendor/katex/katex.min.css" />
 </head>
 <body data-page="practice">
@@ -64,7 +64,8 @@
         <h2 id="questionText"></h2>
         <div id="optionsBox" class="options"></div>
         <div id="textAnswerBox" class="text-answer-box hidden">
-          <div id="fillBlanksArea" class="fill-blanks-area hidden"></div>
+          <div id="fillBlanksArea" class="fill-blanks-area hidden"></div>
+          <div id="matchingArea" class="matching-area hidden"></div>
           <input id="fillAnswerInput" type="text" placeholder="请输入填空答案" />
           <textarea id="shortAnswerInput" rows="5" placeholder="请输入简答作答内容"></textarea>
         </div>
@@ -143,21 +144,22 @@
   <script defer src="questions.js?v=60"></script>
   <script defer src="questions_xi_jinping.js"></script>
   <script defer src="questions_professional_english.js?v=1"></script>
+  <script defer src="questions_professional_english_matching.js?v=1"></script>
   <script defer src="questions_professional_english_translation.js?v=1"></script>  <script defer src="questions_linux_review.js?v=1"></script>
   <script defer src="questions_python_2024.js?v=2"></script>
   <script defer src="cet6-data.js?v=20"></script>
   <script defer src="cet6-transcripts.js?v=3"></script>
-  <script defer src="config.js?v=64"></script>  <script defer src="utils.js?v=61"></script>
+  <script defer src="config.js?v=64"></script>  <script defer src="utils.js?v=62"></script>
   <script defer src="manual.js?v=66"></script>
-  <script defer src="data.js?v=69"></script>  <script defer src="sync.js?v=65"></script>
-  <script defer src="state.js?v=64"></script>
-  <script defer src="ui.js?v=78"></script>  <script defer src="local-ai.js?v=65"></script>  <script defer src="cet6.js?v=23"></script>
-  <script defer src="app.js?v=68"></script>
+  <script defer src="data.js?v=70"></script>  <script defer src="sync.js?v=65"></script>
+  <script defer src="state.js?v=65"></script>
+  <script defer src="ui.js?v=80"></script>  <script defer src="local-ai.js?v=67"></script>  <script defer src="cet6.js?v=23"></script>
+  <script defer src="app.js?v=69"></script>
 
   <!-- PWA: register service worker -->
   <script>
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js?v=49'));
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js?v=51'));
     }
   </script>
 </body>

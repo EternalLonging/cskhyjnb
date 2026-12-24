@@ -74,6 +74,7 @@ function normalizeSettingsForSignature(settings) {
     multipleCount: Number(settings.multipleCount || 0),
     fillCount: Number(settings.fillCount || 0),
     shortCount: Number(settings.shortCount || 0),
+    matchingCount: Number(settings.matchingCount || 0),
     topics: [...(settings.topics || [])].sort(),
     ...(settings.wrongBookCourse ? { wrongBookCourse: settings.wrongBookCourse } : {}),
     ...(settings.favoriteCourse ? { favoriteCourse: settings.favoriteCourse } : {}),
@@ -127,6 +128,10 @@ function saveProgress(options = {}) {
 
 function prepareQuestion(q, settings = null) {
   const preparedBase = { ...q, originalAnswer: q.originalAnswer || q.answer || '' };
+  if (q.type === 'matching') {
+    const shouldShuffle = settings ? settings.shuffleOptions !== false : readSettings().shuffleOptions !== false;
+    return { ...preparedBase, matchingOptions: shouldShuffle ? shuffle(q.matchingOptions || []) : [...(q.matchingOptions || [])] };
+  }
   if (!isChoiceType(q.type)) return preparedBase;
   const shouldShuffle = preparedBase.lockOptions ? false : (settings ? settings.shuffleOptions !== false : readSettings().shuffleOptions !== false);
   const sourceOptions = (q.options || []).map((opt, index) => ({

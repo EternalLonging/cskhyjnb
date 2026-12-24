@@ -518,6 +518,7 @@ function initTopics() {
   if ($('multipleCountInput')) $('multipleCountInput').value = saved.multipleCount || 0;
   if ($('fillCountInput')) $('fillCountInput').value = saved.fillCount || 0;
   if ($('shortCountInput')) $('shortCountInput').value = saved.shortCount || 0;
+  if ($('matchingCountInput')) $('matchingCountInput').value = saved.matchingCount || 0;
   updateHomeCountControls(saved);
   if (!topicList) return;
   const tags = readCourseTags();
@@ -767,6 +768,7 @@ function collectHomeSettings() {
     multipleCount: Math.max(0, Number($('multipleCountInput')?.value || 0)),
     fillCount: Math.max(0, Number($('fillCountInput')?.value || 0)),
     shortCount: Math.max(0, Number($('shortCountInput')?.value || 0)),
+    matchingCount: Math.max(0, Number($('matchingCountInput')?.value || 0)),
     topics: [...topics],
   };
 }
@@ -783,7 +785,7 @@ function sortTopicCourseCards(topicList, favoriteCourses) {
   cards.forEach(card => topicList.appendChild(card));
 }
 
-const questionCountTypes = ['single', 'multiple', 'fill', 'short'];
+const questionCountTypes = ['single', 'multiple', 'fill', 'short', 'matching'];
 
 function usesQuestionTypeCounts(settings) {
   return settings.useTypeCounts === true && settings.type === 'all' && settings.mode === 'practice'
@@ -877,7 +879,7 @@ function modeName(mode) {
 }
 
 function typeName(type) {
-  return type === 'single' ? '单选题' : type === 'multiple' ? '多选题' : type === 'fill' ? '填空题' : type === 'short' ? '简答题' : '全部题型';
+  return type === 'single' ? '单选题' : type === 'multiple' ? '多选题' : type === 'fill' ? '填空题' : type === 'short' ? '简答题' : type === 'matching' ? '匹配题' : '全部题型';
 }
 
 function restoreProgressIfMatched(settings) {
@@ -981,7 +983,7 @@ function startQuiz(settings, options = {}) {
         ? getWrongQuestions(settings.wrongBookCourse) : getFavoriteQuestions(settings.favoriteCourse);
       settings = {
         ...settings, mode: settings.wrongBookCourse ? 'wrong' : 'practice', type: 'all', count: bookQuestions.length,
-        useTypeCounts: false, singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0,
+        useTypeCounts: false, singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0, matchingCount: 0,
         topics: [...new Set(bookQuestions.map(questionPathKey))],
       };
       pool = buildPool(settings, bookQuestions);
@@ -991,7 +993,7 @@ function startQuiz(settings, options = {}) {
         ...settings, mode: 'practice', type: 'all', order: 'sequential',
         count: launchQuestions.length, singleFirst: false, shuffleOptions: false,
         autoSubmit: false, autoNextCorrect: false,
-        useTypeCounts: false, singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0,
+        useTypeCounts: false, singleCount: 0, multipleCount: 0, fillCount: 0, shortCount: 0, matchingCount: 0,
         topics: [...new Set(launchQuestions.map(questionPathKey))],
         _cet6: cetLaunch,
       };
@@ -1073,6 +1075,7 @@ function renderReview(pool) {
       <h3>${renderMarkdown(q.text)}</h3>
       ${questionMaterial(q) ? `<details class="review-material"><summary>阅读材料 / 听力与原卷</summary>${materialReviewHtml(q)}</details>` : ''}
       ${isChoiceType(q.type) ? `<ol type="A">${q.options.map(o => `<li>${renderMarkdown(o.text)}</li>`).join('')}</ol>` : ''}
+      ${q.type === 'matching' ? `<ol class="review-matching-list">${q.matchingPairs.map(pair => `<li>${renderMarkdown(pair.prompt)}<br><b>${escapeHtml(pair.answer)}</b></li>`).join('')}</ol>` : ''}
       <div class="review-answer">${isChoiceType(q.type) ? `答案：${escapeHtml(q.answer)}　` : '参考答案：'}${renderMarkdown(answerText(q))}</div>
     </article>
   `).join('');
@@ -1099,6 +1102,10 @@ function restoreSolvedQuestion(record) {
       if (input) { input.checked = isSelected; input.disabled = true; }
     });
   } else {
+    if (state.current.type === 'matching') {
+      restoreMatchingAnswer(record.selected || '');
+      setMatchingDisabled(true);
+    }
     if (state.current.type === 'fill' && fillBlankCount(state.current) >= 2) {
       fillBlanksFromValue(record.selected || '');
       setFillBlanksDisabled(true);
@@ -1108,7 +1115,9 @@ function restoreSolvedQuestion(record) {
     if ($('shortAnswerInput')) { $('shortAnswerInput').value = record.selected || ''; $('shortAnswerInput').disabled = true; }
   }
   $('answerBox')?.classList.remove('hidden');
-  if ($('answerBox')) {
+  if (state.current.type === 'matching') {
+    renderMatchingFeedback(record);
+  } else if ($('answerBox')) {
     const label = record.result === 'show' ? '已查看答案' : (record.result === 'right' ? '回答正确 ✅' : '回答错误 ❌');
     $('answerBox').innerHTML = `${label}<br><b>${isChoiceType(state.current.type) ? '正确答案：' + escapeHtml(state.current.answer) : '参考答案：'}</b><br>${renderMarkdown(answerText(state.current))}`;
   }
@@ -1134,6 +1143,7 @@ function resetWrongQuestionForRetry(record) {
   });
   if ($('fillAnswerInput')) { $('fillAnswerInput').value = ''; $('fillAnswerInput').disabled = false; }
   if ($('fillBlanksArea')) { fillBlanksFromValue(''); setFillBlanksDisabled(false); }
+  if ($('matchingArea')) { restoreMatchingAnswer('[]'); setMatchingDisabled(false); }
   if ($('shortAnswerInput')) { $('shortAnswerInput').value = ''; $('shortAnswerInput').disabled = false; }
   $('answerBox')?.classList.remove('hidden');
   if ($('answerBox')) $('answerBox').innerHTML = '这道题之前答错了，已清空原来的错误作答。重新作答，答对后题号会变成绿色。';
@@ -1159,6 +1169,11 @@ function renderDraftSelection() {
   if (draft === undefined || state.checked) return;
   const q = state.current;
   if (!q) return;
+  if (q.type === 'matching') {
+    const saved = typeof draft === 'object' ? (draft.text || '') : String(draft || '');
+    restoreMatchingAnswer(saved);
+    return;
+  }
   if (!isChoiceType(q.type)) {
     const val = typeof draft === 'object' ? (draft.text || '') : String(draft || '');
     if (q.type === 'fill') {
@@ -1180,6 +1195,7 @@ function renderDraftSelection() {
 
 
 function renderQuestion() {
+  $('matchingOptionsDialog')?.close();
   clearAutoTimer();
   if (state.currentIndex >= state.pool.length) return finishQuiz();
   state.current = state.pool[state.currentIndex];
@@ -1190,6 +1206,7 @@ function renderQuestion() {
   renderQuestionMaterial(q);
   refreshLocalAiQuestionPanel();
   $('questionCard')?.classList.remove('hidden');
+  $('questionCard')?.classList.toggle('matching-question', q.type === 'matching');
   $('emptyState')?.classList.add('hidden');
   $('answerBox')?.classList.add('hidden');
   if ($('answerBox')) $('answerBox').innerHTML = '';
@@ -1229,6 +1246,10 @@ function renderQuestion() {
     if ($('fillBlanksArea')) {
       if (q.type === 'fill' && multiBlank) renderFillBlanks(blankCount);
       else { $('fillBlanksArea').innerHTML = ''; $('fillBlanksArea').classList.add('hidden'); }
+    }
+    if ($('matchingArea')) {
+      if (q.type === 'matching') renderMatchingQuestion(q);
+      else { $('matchingArea').innerHTML = ''; $('matchingArea').classList.add('hidden'); }
     }
     if ($('shortAnswerInput')) {
       $('shortAnswerInput').classList.toggle('hidden', q.type !== 'short');
@@ -1292,6 +1313,153 @@ function selectedAnswerText(q, selectedAns) {
   }).join('；');
 }
 
+function renderMatchingQuestion(q) {
+  const area = $('matchingArea');
+  if (!area) return;
+  const options = q.matchingOptions || [];
+  area.classList.remove('hidden');
+  area.innerHTML = `<div id="matchingSummary" class="matching-summary" role="status" aria-live="polite"></div>
+    <div class="matching-list">${(q.matchingPairs || []).map((pair, index) => `
+      <div class="matching-row">
+        <span class="matching-number">${index + 1}</span>
+        <div class="matching-content">
+          <div id="matchingPrompt${index}" class="matching-prompt">${renderMarkdown(pair.prompt)}</div>
+          <div class="matching-answer-control">
+            <select class="matching-select" data-matching-index="${index}" aria-labelledby="matchingPrompt${index}" aria-describedby="matchingFeedback${index}">
+              <option value="">选择对应术语</option>
+              ${options.map(option => `<option value="${escapeHtml(option)}">${escapeHtml(option)}</option>`).join('')}
+            </select>
+            <button type="button" class="matching-answer-button" data-matching-index="${index}" aria-haspopup="dialog" aria-describedby="matchingPrompt${index} matchingFeedback${index}">
+              <span class="matching-answer-value">选择对应术语</span><span aria-hidden="true">⌄</span>
+            </button>
+            <p id="matchingFeedback${index}" class="matching-feedback" hidden></p>
+          </div>
+        </div>
+      </div>
+    `).join('')}</div>`;
+  area.querySelectorAll('.matching-select').forEach(select => {
+    select.addEventListener('change', () => {
+      renderMatchingFeedback();
+      saveTextAnswerDraft();
+    });
+  });
+  area.querySelectorAll('.matching-answer-button').forEach(button => {
+    button.addEventListener('click', () => openMatchingOptions(Number(button.dataset.matchingIndex)));
+  });
+  renderMatchingFeedback();
+}
+
+function openMatchingOptions(index) {
+  const q = state.current;
+  const select = $('matchingArea')?.querySelectorAll('.matching-select')[index];
+  if (!q || q.type !== 'matching' || state.checked || !select || select.disabled) return;
+  $('matchingOptionsDialog')?.close();
+  const dialog = document.createElement('dialog');
+  dialog.id = 'matchingOptionsDialog';
+  dialog.className = 'matching-picker';
+  dialog.setAttribute('aria-labelledby', 'matchingPickerTitle');
+  dialog.setAttribute('aria-describedby', 'matchingPickerPrompt');
+  dialog.innerHTML = `
+    <header class="matching-picker-head">
+      <h2 id="matchingPickerTitle">第 ${index + 1} 项 · 选择术语</h2>
+      <form method="dialog"><button type="submit" class="matching-picker-close" aria-label="关闭术语选择">×</button></form>
+    </header>
+    <p id="matchingPickerPrompt" class="matching-picker-prompt">${renderMarkdown(q.matchingPairs[index].prompt)}</p>
+    <div class="matching-picker-options">
+      ${q.matchingOptions.map((option, optionIndex) => `
+        <button type="button" class="matching-picker-option" data-option-index="${optionIndex}" aria-pressed="${select.value === option}">${escapeHtml(option)}</button>
+      `).join('')}
+    </div>
+    <button type="button" class="matching-picker-clear" ${select.value ? '' : 'disabled'}>清空本项</button>`;
+  dialog.addEventListener('close', () => dialog.remove());
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const bounds = dialog.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+  });
+  dialog.querySelector('.matching-picker-options').addEventListener('click', event => {
+    const button = event.target.closest('.matching-picker-option');
+    if (!button || state.current !== q || state.checked) return;
+    select.value = q.matchingOptions[Number(button.dataset.optionIndex)];
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    dialog.close();
+  });
+  dialog.querySelector('.matching-picker-clear').addEventListener('click', () => {
+    select.value = '';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    dialog.close();
+  });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+}
+
+function renderMatchingFeedback(record = null) {
+  const q = state.current;
+  const area = $('matchingArea');
+  if (!area || q?.type !== 'matching') return;
+  let answered = 0;
+  let right = 0;
+  const showOnly = record?.result === 'show';
+  area.querySelectorAll('.matching-select').forEach((select, index) => {
+    const row = select.closest('.matching-row');
+    const button = row.querySelector('.matching-answer-button');
+    const feedback = row.querySelector('.matching-feedback');
+    const pair = q.matchingPairs[index];
+    const correct = Boolean(select.value) && normalizeFreeText(select.value) === normalizeFreeText(pair.answer);
+    if (select.value) answered++;
+    if (correct) right++;
+    row.classList.toggle('has-answer', Boolean(select.value));
+    button.querySelector('.matching-answer-value').textContent = select.value || '选择对应术语';
+    button.setAttribute('aria-label', `第 ${index + 1} 项，${select.value || '选择对应术语'}`);
+    feedback.hidden = !record;
+    select.removeAttribute('aria-invalid');
+    button.removeAttribute('aria-invalid');
+    delete row.dataset.result;
+    if (!record) { feedback.textContent = ''; return; }
+    row.dataset.result = showOnly ? 'reference' : correct ? 'correct' : select.value ? 'wrong' : 'unanswered';
+    if (showOnly) feedback.textContent = `正确答案 ${pair.answer}`;
+    else if (correct) feedback.textContent = '✓ 正确';
+    else {
+      feedback.innerHTML = `<span>${select.value ? '× 错误' : '未作答'}</span><span class="matching-correction">正确答案 <b>${escapeHtml(pair.answer)}</b></span>`;
+      select.setAttribute('aria-invalid', 'true');
+      button.setAttribute('aria-invalid', 'true');
+    }
+  });
+  const total = q.matchingPairs.length;
+  if ($('matchingSummary')) {
+    $('matchingSummary').textContent = record
+      ? (showOnly ? `参考答案 · 共 ${total} 项` : `正确 ${right} · 错误 ${answered - right} · 未答 ${total - answered}`)
+      : `已选 ${answered} / ${total} 项`;
+  }
+  if (record && $('answerBox')) {
+    const label = showOnly ? '已查看答案' : record.result === 'right' ? '回答正确' : '回答错误';
+    const summary = showOnly ? `共 ${total} 项` : `答对 ${right} / ${total} 项`;
+    $('answerBox').innerHTML = `<strong>${label}</strong><span class="matching-result-count">${summary}</span><div id="questionStatsArea" class="question-stats-area">${isStandaloneMode() ? '' : '正在加载全站统计...'}</div>`;
+  }
+}
+
+function currentMatchingAnswer() {
+  const area = $('matchingArea');
+  if (!area) return '';
+  const values = [...area.querySelectorAll('.matching-select')].map(select => select.value || '');
+  return values.some(Boolean) ? JSON.stringify(values) : '';
+}
+
+function restoreMatchingAnswer(value) {
+  const area = $('matchingArea');
+  if (!area) return;
+  let values = [];
+  try { values = JSON.parse(value || '[]'); } catch (_) {}
+  area.querySelectorAll('.matching-select').forEach((select, index) => {
+    select.value = Array.isArray(values) ? values[index] || '' : '';
+  });
+  renderMatchingFeedback();
+}
+
+function setMatchingDisabled(disabled) {
+  $('matchingArea')?.querySelectorAll('.matching-select, .matching-answer-button').forEach(input => { input.disabled = Boolean(disabled); });
+}
+
 // 填空题答案的空数：答案有几行就是几个空。
 function fillBlankCount(q) {
   if (!q || q.type !== 'fill') return 1;
@@ -1299,6 +1467,12 @@ function fillBlankCount(q) {
   return Math.max(1, blanks.length);
 }
 function isTextAnswerCorrect(q, text) {
+  if (q && q.type === 'matching') {
+    let values = [];
+    try { values = JSON.parse(text || '[]'); } catch (_) { return false; }
+    return Array.isArray(values) && q.matchingPairs.length > 0 && q.matchingPairs.length === values.length
+      && q.matchingPairs.every((pair, index) => normalizeFreeText(pair.answer) === normalizeFreeText(values[index] || ''));
+  }
   if (q && q.type === 'fill') {
     const blanks = parseFillAnswer(q.answer || q.reference || '');
     if (!blanks.length) return false;
@@ -1321,6 +1495,7 @@ function isTextAnswerCorrect(q, text) {
 function currentTextAnswer() {
   const q = state.current;
   if (!q || isChoiceType(q.type)) return '';
+  if (q.type === 'matching') return currentMatchingAnswer();
   if (q.type === 'short') return ($('shortAnswerInput')?.value || '').trim();
   const inputs = [...document.querySelectorAll('#fillBlanksArea .fill-blank-input')];
   if (inputs.length) {
@@ -1507,6 +1682,7 @@ function submitAnswer(forceShow=false) {
   } else {
     if ($('fillAnswerInput')) $('fillAnswerInput').disabled = true;
     setFillBlanksDisabled(true);
+    setMatchingDisabled(true);
     if ($('shortAnswerInput')) $('shortAnswerInput').disabled = true;
   }
   const referenceOnlyShort = q.type === 'short' && !q.answer && q.reference && !forceShow;
@@ -1522,7 +1698,9 @@ function submitAnswer(forceShow=false) {
   }
 
   $('answerBox')?.classList.remove('hidden');
-  if ($('answerBox')) {
+  if (q.type === 'matching') {
+    renderMatchingFeedback(record);
+  } else if ($('answerBox')) {
     const label = referenceOnlyShort ? '已查看参考答案' : (forceShow ? (record?.result === 'wrong' ? '仍标记为错误，请重新作答直到正确' : '答案') : (correct ? '回答正确 ✅' : '回答错误 ❌'));
     const answerLabel = isChoiceType(q.type) ? `正确答案：${escapeHtml(q.answer)}` : '参考答案：';
     let mineText = selectedAns;
@@ -1542,7 +1720,8 @@ function submitAnswer(forceShow=false) {
   $('nextBtn')?.classList.remove('hidden');
   updateStats();
   saveProgress();
-  if (!forceShow && correct && state.settings?.autoNextCorrect !== false) scheduleAutoNext();
+  if (q.type === 'matching') $('matchingArea')?.scrollIntoView({ block: 'start' });
+  if (!forceShow && correct && q.type !== 'matching' && state.settings?.autoNextCorrect !== false) scheduleAutoNext();
 
   // 全站统计：同步模式下记录本题作答结果，拉取并显示全站正确率。
   if (!forceShow && !isStandaloneMode() && q) {
@@ -2315,6 +2494,7 @@ function renderQuestionManager(targetId = '') {
                   <option value="multiple">多选题</option>
                   <option value="fill">填空题</option>
                   <option value="short">简答题</option>
+                  <option value="matching">匹配题</option>
                 </select>
               </label>
             </div>
@@ -2332,6 +2512,14 @@ function renderQuestionManager(targetId = '') {
             <div class="admin-answer-box">
               <b>正确答案 / 参考答案</b>
               <div id="adminAnswerArea" class="admin-answer-area"></div>
+              <div id="adminMatchingArea" class="admin-text-answer-area hidden">
+                <label>匹配关系（每行填写 定义 | 正确术语）
+                  <textarea id="adminMatchingPairsInput" rows="8" placeholder="Raw, unprocessed facts. | Data"></textarea>
+                </label>
+                <label>可选术语（每行一个，留空时使用上面的正确术语）
+                  <textarea id="adminMatchingOptionsInput" rows="5"></textarea>
+                </label>
+              </div>
               <div id="adminTextAnswerArea" class="admin-text-answer-area hidden">
                 <label>正确答案（填空题：<b>一行一个空</b>，同一空的多种写法用 | 分隔）
                   <textarea id="adminTextAnswerInput" rows="3" placeholder="单空示例：实事求是|实事求是的思想路线&#10;多空示例（每行一个空）：&#10;2&#10;1"></textarea>
@@ -2467,6 +2655,9 @@ function setAdminFormQuestion(overlay, q) {
   if (sourceInput) sourceInput.value = q?.source || '手动添加';
   if (textAnswerInput) textAnswerInput.value = !isChoiceType(q?.type) ? (q?.answer || '') : '';
   if (referenceInput) referenceInput.value = q?.reference || '';
+  overlay.querySelector('#adminMatchingPairsInput').value = (q?.matchingPairs || [])
+    .map(pair => `${pair.prompt} | ${pair.answer}`).join('\n');
+  overlay.querySelector('#adminMatchingOptionsInput').value = (q?.matchingOptions || []).join('\n');
   if (status) status.textContent = q ? `正在编辑：${q.topic} · 原题号 ${q.number || '-'} · ID：${q.id}` : '正在新增题目。保存后会加入题库。';
   const area = overlay.querySelector('#adminOptionsArea');
   if (area) area.innerHTML = '';
@@ -2557,9 +2748,10 @@ function renderAdminAnswerChoices(overlay, selected = null) {
   const optionsArea = overlay.querySelector('#adminOptionsArea');
   if (!box) return;
   const type = overlay.querySelector('#adminTypeInput')?.value || 'single';
+  overlay.querySelector('#adminMatchingArea')?.classList.toggle('hidden', type !== 'matching');
   if (!isChoiceType(type)) {
     box.innerHTML = '';
-    textBox?.classList.remove('hidden');
+    textBox?.classList.toggle('hidden', type === 'matching');
     optionsHead?.classList.add('muted-options');
     optionsArea?.classList.add('muted-options');
     return;
@@ -2587,6 +2779,18 @@ function collectAdminQuestionForm(overlay) {
     ? [...overlay.querySelectorAll('input[name="adminAnswer"]:checked')].map(input => input.value).join('')
     : String(overlay.querySelector('#adminTextAnswerInput')?.value || '').trim();
   const reference = String(overlay.querySelector('#adminReferenceInput')?.value || '').trim();
+  const matchingPairs = [];
+  let matchingOptions = [];
+  if (type === 'matching') {
+    const lines = (overlay.querySelector('#adminMatchingPairsInput')?.value || '').split('\n').filter(line => line.trim());
+    for (const line of lines) {
+      const parts = line.split('|').map(part => part.trim());
+      if (parts.length !== 2 || !parts.every(Boolean)) throw new Error('每行匹配关系请填写 定义 | 正确术语。');
+      matchingPairs.push({ prompt: parts[0], answer: parts[1] });
+    }
+    matchingOptions = (overlay.querySelector('#adminMatchingOptionsInput')?.value || '').split('\n').map(option => option.trim()).filter(Boolean);
+    if (!matchingOptions.length) matchingOptions = matchingPairs.map(pair => pair.answer);
+  }
   const q = normalizeQuestion({
     id: id || undefined,
     course: overlay.querySelector('#adminCourseInput')?.value,
@@ -2598,8 +2802,9 @@ function collectAdminQuestionForm(overlay) {
     source: overlay.querySelector('#adminSourceInput')?.value || '手动添加',
     source_stem: overlay.querySelector('#adminSourceInput')?.value || '手动添加',
     options: isChoiceType(type) ? optionTexts.map((text, index) => ({ label: LETTERS[index], text })) : [],
-    answer: answers,
+    answer: type === 'matching' ? '' : answers,
     reference,
+    ...(type === 'matching' ? { matchingPairs, matchingOptions } : {}),
     custom: !id || !isBaseQuestionId(id),
   }, id ? questionById(id) || {} : {});
   if (!q.topic) throw new Error('请填写专题。');
@@ -2608,6 +2813,8 @@ function collectAdminQuestionForm(overlay) {
     if (q.options.length < 2) throw new Error('至少填写两个选项。');
     if (!q.answer) throw new Error('请勾选正确答案。');
     if (type === 'single' && q.answer.length !== 1) throw new Error('单选题只能选择一个正确答案。');
+  } else if (type === 'matching') {
+    if (!questionHasValidAnswer(q)) throw new Error('至少填写两组匹配关系，且每个正确术语都必须在选项中。');
   } else if (!q.answer && !q.reference) {
     throw new Error('填空题/简答题需要填写正确答案或参考答案。');
   }
@@ -2939,7 +3146,7 @@ function parseQuestionsFromPlainText(rawText, topicName, sourceName, importType 
 }
 
 function importQuestionsIntoEdits(importedQuestions, options = {}) {
-  const list = (importedQuestions || []).map(q => normalizeQuestion(q, q)).filter(q => q.text && (isChoiceType(q.type) ? (q.options.length >= 2 && q.answer) : (q.answer || q.reference)));
+  const list = (importedQuestions || []).map(q => normalizeQuestion(q, q)).filter(q => q.text && questionHasValidAnswer(q));
   if (!list.length) throw new Error('没有可导入的题目。');
   const edits = loadQuestionEdits();
   edits.custom = Array.isArray(edits.custom) ? edits.custom : [];
