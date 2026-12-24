@@ -26,4 +26,7 @@ test('专业外语翻译题库 contains four complete directions with valid answ
     assert.ok(question.answer.trim());
     assert.ok(question.answer.split('|').every(answer => answer.trim()));
   }
+  const dvi = questions.find(question => question.text.endsWith('数字视频接口'));
+  assert.ok(dvi);
+  assert.equal(dvi.answer, 'digital video interface|DVI');
 });
