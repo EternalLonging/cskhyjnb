@@ -69,6 +69,19 @@ const fillQuestion = (id, number, answer) => ({
   options: [],
 });
 
+test('answer fields disable browser history suggestions and spelling assistance', async t => {
+  for (const answer of ['internet', 'first blank\nsecond blank']) {
+    const page = await openFillQuestion(t, [fillQuestion('fill-no-suggestions', 1, answer)]);
+    const fields = page.locator('#fillAnswerInput, #shortAnswerInput, .fill-blank-input');
+    for (const field of await fields.all()) {
+      assert.equal(await field.getAttribute('autocomplete'), 'off');
+      assert.equal(await field.getAttribute('spellcheck'), 'false');
+      assert.equal(await field.getAttribute('autocorrect'), 'off');
+      assert.equal(await field.getAttribute('autocapitalize'), 'off');
+    }
+  }
+});
+
 test('space focuses a single fill answer and preserves spaces while typing an English answer', async t => {
   const page = await openFillQuestion(t, [fillQuestion('fill-space-single', 1, 'power supply unit')]);
   const input = page.locator('#fillAnswerInput');

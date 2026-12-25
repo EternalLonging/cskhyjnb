@@ -66,8 +66,8 @@
         <div id="textAnswerBox" class="text-answer-box hidden">
           <div id="fillBlanksArea" class="fill-blanks-area hidden"></div>
           <div id="matchingArea" class="matching-area hidden"></div>
-          <input id="fillAnswerInput" type="text" placeholder="请输入填空答案" />
-          <textarea id="shortAnswerInput" rows="5" placeholder="请输入简答作答内容"></textarea>
+          <input id="fillAnswerInput" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="请输入填空答案" />
+          <textarea id="shortAnswerInput" rows="5" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="请输入简答作答内容"></textarea>
         </div>
         <div id="answerBox" class="answer-box hidden"></div>
         <div class="actions">
@@ -154,13 +154,13 @@
   <script defer src="data.js?v=70"></script>  <script defer src="sync.js?v=65"></script>
   <script defer src="state.js?v=65"></script>
   <script defer src="question-pdf.js?v=4"></script>
-  <script defer src="ui.js?v=83"></script>  <script defer src="local-ai.js?v=67"></script>  <script defer src="cet6.js?v=23"></script>
+  <script defer src="ui.js?v=84"></script>  <script defer src="local-ai.js?v=67"></script>  <script defer src="cet6.js?v=23"></script>
   <script defer src="app.js?v=70"></script>
 
   <!-- PWA: register service worker -->
   <script>
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js?v=56'));
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js?v=57'));
     }
   </script>
 </body>

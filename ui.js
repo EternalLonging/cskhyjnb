@@ -1514,7 +1514,7 @@ function renderFillBlanks(count) {
   area.innerHTML = Array.from({ length: count }, (_, i) => `
     <div class="fill-blank-row">
       <span class="fill-blank-label">第 ${i + 1} 空</span>
-      <input type="text" class="fill-blank-input" data-blank-index="${i}" placeholder="请输入第 ${i + 1} 空答案" />
+      <input type="text" class="fill-blank-input" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" data-blank-index="${i}" placeholder="请输入第 ${i + 1} 空答案" />
     </div>
   `).join('');
   area.querySelectorAll('.fill-blank-input').forEach(input => {
