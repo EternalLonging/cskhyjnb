@@ -108,10 +108,35 @@ function isTypingInForm() {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
+function focusNextFillAnswer() {
+  const inputs = [...document.querySelectorAll('#fillBlanksArea .fill-blank-input:not(:disabled)')];
+  const singleInput = $('fillAnswerInput');
+  if (singleInput && !singleInput.disabled && !singleInput.classList.contains('hidden')) inputs.push(singleInput);
+  const input = inputs.find(item => !item.value.trim()) || inputs[0];
+  if (!input) return;
+  input.focus();
+  if (input.value) input.setSelectionRange(input.value.length, input.value.length);
+}
+
 function handleKeyboardControl(event) {
   if ($('matchingOptionsDialog')?.open) return;
-  if (!isDesktopHistoryLayout()) return;
   if (state.settings?.mode === 'review') return;
+  const isSpace = event.key === ' ' || event.key === 'Spacebar' || event.code === 'Space';
+  if (isSpace && state.current?.type === 'fill') {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (!state.checked) {
+      if (isTypingInForm()) return;
+      event.preventDefault();
+      focusNextFillAnswer();
+      return;
+    }
+    if (!isTypingInForm() || document.activeElement.disabled) {
+      event.preventDefault();
+      nextQuestion();
+      return;
+    }
+  }
+  if (!isDesktopHistoryLayout()) return;
   const shortcut = event.key.toLowerCase();
   if (['q', 'e', 'r'].includes(shortcut)) {
     const focusedOption = document.activeElement?.matches('#optionsBox input');
@@ -138,7 +163,7 @@ function handleKeyboardControl(event) {
     if (!state.checked && state.current) submitAnswer(true);
     return;
   }
-  if (key === ' ' || key === 'Spacebar') {
+  if (isSpace) {
     event.preventDefault();
     if (!state.current) return;
     // 空格三合一：未出结果时，有选择就提交；没选择就直接看答案；出结果后进入下一题。

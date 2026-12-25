@@ -262,7 +262,7 @@ function renderManualDialog() {
       <p><b>同步模式</b>：输入同步码和邀请码后使用；同一同步码本设备只需验证一次。题解和评论全站共享，进度按同步码独立保存。</p>
       <p><b>单机模式</b>：不需要同步码，会读取云端题库修改；进度只保存在当前设备，不能查看、发布或编辑云端题解评论。</p>
       <p><b>Markdown</b>：题干、选项、题解和评论支持换行、**加粗**、\`代码\`、标题和列表。</p>
-      <p><b>快捷键</b>：电脑端 Q 看上一题，E 看下一题，R 收藏或取消收藏，1-4 选择 A-D，5 直接看答案，空格=提交/下一题/看答案。</p>
+      <p><b>快捷键</b>：电脑端 Q 看上一题，E 看下一题，R 收藏或取消收藏，1-4 选择 A-D，5 直接看答案。填空题中空格聚焦到下一个未填写答案框，Enter 提交或切换下一空；其他题型空格提交/下一题/看答案。</p>
       <p><b>题库管理</b>：输入管理密码后可添加、修改、删除题目，导入/导出题库，修改专题和邀请码。</p>
     </div>
     <button class="primary" id="manualCloseBtn" type="button">知道了</button>
@@ -3017,6 +3017,9 @@ function inferAnswerFromText(answerText, options) {
 }
 
 function parseQuestionsFromPlainText(rawText, topicName, sourceName, importType = 'auto') {
+  const exported = typeof parseExportedQuestionText === 'function'
+    ? parseExportedQuestionText(rawText, topicName, sourceName) : null;
+  if (exported) return exported;
   let text = String(rawText || '').replace(/\r/g, '\n').replace(/\u00a0/g, ' ');
   // Word 里有时把多个选项放在一行，这里尽量在 A-D 选项前断行。
   text = text.replace(/(^|[\n\t ])([A-Ha-h])\s*[、\.．]\s*/g, (m, prefix, letter) => `${prefix}\n${letter.toUpperCase()}、`);
@@ -3434,6 +3437,7 @@ function openTopicDetail(course, tree) {
           '<span><b>' + escapeHtml(topic) + '</b><small>' + countSummaryText(tInfo) + '</small></span>' +
         '</div>' +
         '<div class="topic-detail-topic-btns">' +
+          '<button class="detail-export-topic-btn btn-edit-xs" type="button" data-course="' + escapeHtml(course) + '" data-topic="' + escapeHtml(topic) + '">导出PDF</button>' +
           '<button class="detail-rename-topic-btn btn-edit-xs" type="button" data-course="' + escapeHtml(course) + '" data-topic="' + escapeHtml(topic) + '">改名</button>' +
           '<button class="detail-delete-topic-btn btn-danger-xs" type="button" data-course="' + escapeHtml(course) + '" data-topic="' + escapeHtml(topic) + '">删</button>' +
         '</div>' +
@@ -3453,12 +3457,14 @@ function openTopicDetail(course, tree) {
       '<div class="topic-detail-hdr-btns">' +
         '<button class="detail-toggle-all-btn link-btn" type="button">全选/反选</button>' +
         '<button class="detail-start-btn btn-go-sm" type="button">开始刷题（已选 0 项）</button>' +
+        '<button class="detail-export-course-btn btn-edit-sm" type="button">导出本课程 PDF</button>' +
         '<button class="detail-docs-btn btn-edit-sm" type="button">资料</button>' +
         '<button class="detail-rename-course-btn btn-edit-sm" type="button">重命名</button>' +
         '<button class="detail-delete-course-btn btn-danger-sm" type="button">删除课程</button>' +
       '</div>' +
     '</div>' +
     '<div class="topic-detail-stats">' + countSummaryText(info) + '</div>' +
+    '<p class="topic-export-status" role="status" aria-live="polite"></p>' +
     '<div class="topic-detail-desc"><div class="topic-detail-desc-label">简介</div><div class="topic-detail-desc-text" id="topicDescText">' + (getCourseDescription(course) ? escapeHtml(getCourseDescription(course)) : '<span style="color:#999;font-style:italic;">暂无简介，点击编辑按钮添加</span>') + '</div><button class="detail-edit-desc-btn btn-edit-xs" type="button" id="editDescBtn">编辑</button></div>' +
     '<div class="topic-detail-topics">' + (topicRows.length ? topicRows.join('') : '<div class="topic-empty">无专题</div>') + '</div>' +
     '<button class="detail-add-topic-btn btn-add-sm" type="button">+ 添加专题</button>' +
@@ -3559,6 +3565,17 @@ function openTopicDetail(course, tree) {
     if (!keys.length) { alert('请至少选择一个专题或小专题。'); return; }
     overlay.remove();
     goPractice({ restart: true, topics: keys });
+  });
+
+  overlay.querySelector('.detail-export-course-btn').addEventListener('click', function() {
+    exportQuestionsToPdf(questions.filter(q => questionCourse(q) === course), course, this, overlay.querySelector('.topic-export-status'));
+  });
+  overlay.querySelectorAll('.detail-export-topic-btn').forEach(function(btn) {
+    btn.addEventListener('click', function(ev) {
+      ev.stopPropagation();
+      const list = questions.filter(q => questionCourse(q) === course && questionTopic(q) === btn.dataset.topic);
+      exportQuestionsToPdf(list, `${course}_${btn.dataset.topic}`, btn, overlay.querySelector('.topic-export-status'));
+    });
   });
 
   // --- 管理操作 ---
@@ -3762,14 +3779,21 @@ function viewDocument(doc) {
   }
   overlay.innerHTML =
     '<div class="topic-detail-card" style="max-width:800px;">' +
-    '<div class="topic-detail-header">' +
+    '<div class="topic-detail-header doc-viewer-header">' +
       '<h2>' + name + '</h2>' +
-      '<div class="topic-detail-hdr-btns"><button class="topic-detail-close" type="button">&times;</button></div>' +
+      '<div class="topic-detail-hdr-btns">' +
+        '<button class="btn-export-doc btn-edit-sm" type="button">下载原文件</button>' +
+        '<button class="topic-detail-close" type="button">&times;</button>' +
+      '</div>' +
     '</div>' +
+    '<p class="topic-export-status" role="status" aria-live="polite"></p>' +
     '<p style="font-size:12px;color:#999;margin-bottom:12px;">' + sizeText + ' · ' + formatTime(doc.createdAt) + '</p>' +
     bodyHtml +
     '</div>';
   document.body.appendChild(overlay);
+  overlay.querySelector('.btn-export-doc').addEventListener('click', function() {
+    exportCourseDocument(doc, this, overlay.querySelector('.topic-export-status'));
+  });
   overlay.querySelector('.topic-detail-close').addEventListener('click', function() { overlay.remove(); });
   overlay.addEventListener('click', function(e) { if (e.target === overlay) overlay.remove(); });
 }
@@ -3814,14 +3838,15 @@ function openCourseDocumentsDialog(course) {
     docs = builtinDocs.concat(docs);
     var rows = docs.map(function(doc) {
       var typeIcon = doc.type.startsWith('image/') ? '🖼' : doc.type === 'application/pdf' ? '📄' : '📁';
-      var sizeText = doc.size > 1024 * 1024 ? (doc.size / 1024 / 1024).toFixed(1) + ' MB' : (doc.size / 1024).toFixed(1) + ' KB';
+      var sizeText = doc._builtin ? doc.size + ' 页' : doc.size > 1024 * 1024 ? (doc.size / 1024 / 1024).toFixed(1) + ' MB' : (doc.size / 1024).toFixed(1) + ' KB';
       return '<div class="doc-item">' +
         '<span class="doc-icon">' + typeIcon + '</span>' +
         '<div class="doc-info">' +
           '<span class="doc-name">' + escapeHtml(doc.name) + '</span>' +
-          '<small>' + sizeText + ' · ' + formatTime(doc.createdAt) + '</small>' +
+          '<small>' + sizeText + (doc._builtin ? '' : ' · ' + formatTime(doc.createdAt)) + '</small>' +
         '</div>' +
         '<div class="doc-actions">' +
+          '<button class="btn-export-doc btn-edit-xs" type="button" data-id="' + escapeHtml(doc.id) + '">' + (doc._builtin ? '导出PDF' : '下载') + '</button>' +
           '<button class="btn-view-doc btn-edit-xs" type="button" data-id="' + doc.id + '">查看</button>' +
           '<button class="btn-del-doc btn-danger-xs" type="button" data-id="' + doc.id + '">删</button>' +
         '</div>' +
@@ -3840,6 +3865,7 @@ function openCourseDocumentsDialog(course) {
         '<button class="btn-add-sm" type="button" id="docUploadBtn">+ 上传资料</button>' +
         '<span style="font-size:12px;color:#999;margin-left:8px;">支持 PDF、Word、图片、文本等</span>' +
       '</div>' +
+      '<p class="topic-export-status" role="status" aria-live="polite"></p>' +
       '<div class="doc-list">' + (rows || '<div class="topic-empty">暂无资料</div>') + '</div>' +
       '</div>';
     document.body.appendChild(overlay);
@@ -3855,6 +3881,12 @@ function openCourseDocumentsDialog(course) {
         if (i >= files.length) { self.value = ''; openCourseDocumentsDialog(course); return; }
         addDocument(course, files[i], function() { processNext(i + 1); });
       })(0);
+    });
+    overlay.querySelectorAll('.btn-export-doc').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        var doc = docs.find(function(d) { return d.id === btn.dataset.id; });
+        if (doc) exportCourseDocument(doc, btn, overlay.querySelector('.topic-export-status'));
+      });
     });
     overlay.querySelectorAll('.btn-view-doc').forEach(function(btn) {
       btn.addEventListener('click', function() {
@@ -3949,12 +3981,14 @@ function openBuiltinDocViewer(title, pages, pageNames) {
       '<div class="topic-detail-header">' +
         '<h2>' + escapeHtml(title) + '</h2>' +
         '<div class="topic-detail-hdr-btns">' +
-          '<span style="font-size:12px;color:#666;margin-right:8px;">' + (currentPage + 1) + ' / ' + pages.length + '</span>' +
+          '<button class="btn-export-doc btn-edit-sm" type="button">导出整份 PDF</button>' +
+          '<span class="doc-page-count" style="font-size:12px;color:#666;margin-right:8px;">' + (currentPage + 1) + ' / ' + pages.length + '</span>' +
           '<button class="detail-prev-btn link-btn" type="button"' + (currentPage === 0 ? ' disabled' : '') + '>◀ 上一页</button>' +
           '<button class="detail-next-btn link-btn" type="button"' + (currentPage >= pages.length - 1 ? ' disabled' : '') + '>下一页 ▶</button>' +
           '<button class="topic-detail-close" type="button">&times;</button>' +
         '</div>' +
       '</div>' +
+      '<p class="topic-export-status" role="status" aria-live="polite"></p>' +
       '<div style="overflow:auto;max-height:75vh;text-align:center;background:#f0f0f0;">' +
         '<img src="' + pages[currentPage] + '" style="max-width:100%;display:block;margin:0 auto;" alt="' + escapeHtml(title) + ' 第' + (currentPage+1) + '页" />' +
       '</div>' +
@@ -3964,23 +3998,36 @@ function openBuiltinDocViewer(title, pages, pageNames) {
   var overlay = document.createElement('div');
   overlay.className = 'topic-detail-overlay';
   overlay.innerHTML = render();
+  overlay.querySelector('.topic-detail-header').classList.add('doc-viewer-header');
   document.body.appendChild(overlay);
+  overlay.querySelector('.btn-export-doc').addEventListener('click', function() {
+    exportCourseDocument({ name: title, data: pages, _builtin: true }, this, overlay.querySelector('.topic-export-status'));
+  });
+
+  function updatePage() {
+    overlay.querySelector('.doc-page-count').textContent = (currentPage + 1) + ' / ' + pages.length;
+    var image = overlay.querySelector('img');
+    image.src = pages[currentPage];
+    image.alt = title + ' 第' + (currentPage + 1) + '页';
+    overlay.querySelector('.detail-prev-btn').disabled = currentPage === 0;
+    overlay.querySelector('.detail-next-btn').disabled = currentPage >= pages.length - 1;
+  }
 
   function bindEvents() {
     overlay.querySelector('.topic-detail-close').addEventListener('click', function() { overlay.remove(); });
     overlay.querySelector('.detail-prev-btn').addEventListener('click', function() {
-      if (currentPage > 0) { currentPage--; overlay.innerHTML = render(); bindEvents(); }
+      if (currentPage > 0) { currentPage--; updatePage(); }
     });
     overlay.querySelector('.detail-next-btn').addEventListener('click', function() {
-      if (currentPage < pages.length - 1) { currentPage++; overlay.innerHTML = render(); bindEvents(); }
+      if (currentPage < pages.length - 1) { currentPage++; updatePage(); }
     });
   }
   bindEvents();
 
   overlay.addEventListener('click', function(e) { if (e.target === overlay) overlay.remove(); });
   overlay.addEventListener('keydown', function(e) {
-    if (e.key === 'ArrowLeft' && currentPage > 0) { currentPage--; overlay.innerHTML = render(); bindEvents(); }
-    if (e.key === 'ArrowRight' && currentPage < pages.length - 1) { currentPage++; overlay.innerHTML = render(); bindEvents(); }
+    if (e.key === 'ArrowLeft' && currentPage > 0) { currentPage--; updatePage(); }
+    if (e.key === 'ArrowRight' && currentPage < pages.length - 1) { currentPage++; updatePage(); }
   });
   overlay.tabIndex = 0;
   overlay.focus();

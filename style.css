@@ -2027,6 +2027,24 @@ body.auth-locked .app-shell {
   color: #b91c1c;
 }
 .matching-picker-clear:disabled { color: #64748b; border-color: #e2e8f0; }
+.detail-export-course-btn,
+.detail-export-topic-btn { color: #2563eb; }
+.topic-export-status { margin: 10px 0; color: #475569; font-size: 13px; line-height: 1.6; }
+.topic-export-status:empty { display: none; }
+@media (max-width: 650px) {
+  .topic-detail-topic-summary:has(.detail-export-topic-btn) {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: 8px;
+    align-items: start;
+  }
+  .topic-detail-topic-summary:has(.detail-export-topic-btn) .topic-detail-topic-info { min-width: 0; }
+  .topic-detail-topic-summary:has(.detail-export-topic-btn) .topic-detail-topic-btns {
+    grid-column: 2;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+}
 .review-matching-list { display: grid; gap: 8px; }
 .review-matching-list li { padding: 8px 10px; background: #f8fafc; border-radius: 8px; }
 @media (max-width: 800px) {
@@ -2976,6 +2994,14 @@ body.auth-locked .app-shell {
 .doc-name { display: block; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-info small { font-size: 12px; color: #999; }
 .doc-actions { display: flex; gap: 4px; flex-shrink: 0; }
+.doc-viewer-header { flex-wrap: wrap; }
+.doc-viewer-header h2 { min-width: 0; overflow-wrap: anywhere; }
+.doc-viewer-header .topic-detail-hdr-btns { flex-wrap: wrap; max-width: 100%; }
+@media (max-width: 520px) {
+  .doc-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+  .doc-actions { grid-column: 2; flex-wrap: wrap; }
+  .doc-upload-area { flex-wrap: wrap; gap: 8px; }
+}
 
 /* 首页 AI 弹窗 */
 .local-ai-home-dialog { max-width: 680px; width: 95vw; text-align: left; padding: 0; overflow: hidden; }

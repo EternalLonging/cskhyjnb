@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="3.png" />
   <link rel="icon" type="image/png" href="3.png" />
 
-  <link rel="stylesheet" href="style.css?v=33" />
+  <link rel="stylesheet" href="style.css?v=35" />
   <link rel="stylesheet" href="assets/vendor/katex/katex.min.css" />
 </head>
 <body data-page="practice">
@@ -52,7 +52,7 @@
         <div id="progressBar" class="progress-bar"></div>
       </div>
 
-      <div class="keyboard-help">电脑版快捷键：Q 看上一题，E 看下一题，R 收藏或取消收藏，1=A，2=B，3=C，4=D，5=直接看答案，空格=提交答案/下一题/直接看答案；答对后会自动进入下一题。</div>
+      <div class="keyboard-help">电脑版快捷键：Q 看上一题，E 看下一题，R 收藏或取消收藏，1=A，2=B，3=C，4=D，5=直接看答案。空格在填空题中聚焦到下一个未填写的答案框，其他题型用于提交/下一题/看答案；Enter 提交或切换下一空。</div>
 
       <div id="emptyState" class="empty-state">
         <h2>正在生成题目</h2>
@@ -153,13 +153,14 @@
   <script defer src="manual.js?v=66"></script>
   <script defer src="data.js?v=70"></script>  <script defer src="sync.js?v=65"></script>
   <script defer src="state.js?v=65"></script>
-  <script defer src="ui.js?v=80"></script>  <script defer src="local-ai.js?v=67"></script>  <script defer src="cet6.js?v=23"></script>
-  <script defer src="app.js?v=69"></script>
+  <script defer src="question-pdf.js?v=4"></script>
+  <script defer src="ui.js?v=83"></script>  <script defer src="local-ai.js?v=67"></script>  <script defer src="cet6.js?v=23"></script>
+  <script defer src="app.js?v=70"></script>
 
   <!-- PWA: register service worker -->
   <script>
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js?v=51'));
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js?v=56'));
     }
   </script>
 </body>
